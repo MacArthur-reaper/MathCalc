@@ -43,6 +43,282 @@ except Exception:
 
 
 # ===========================================================================
+# INTERPRÈTEUR DE LANGAGE NATUREL (NLP) - Comprend le français courant
+# ===========================================================================
+class InterpreteurNaturel:
+    """
+    Analyse une phrase en français et la convertit en commande technique
+    comprise par le moteur de calcul. Redirige vers le bon domaine.
+    """
+
+    def __init__(self, moteur: MoteurCalcul):
+        self.moteur = moteur
+
+    def interpreter(self, phrase: str) -> Tuple[Optional[str], Optional[str], Optional[dict]]:
+        """
+        Retourne (domaine, commande_technique, params_optionnel) ou (None, None, None) si non reconnu.
+        params_optionnel contient des données supplémentaires (bornes d'intégrale, etc.)
+        """
+        p = phrase.strip()
+        basse = p.lower()
+
+        # ---------- CALCUL SIMPLE ----------
+        if any(m in basse for m in ["combien font", "combien fait", "calcule", "calculer", "fais le calcul"]):
+            expr = self._extraire_expression_math(p)
+            if expr:
+                return ("calcul", expr, None)
+            return ("calcul", p, None)
+
+        # ---------- ÉQUATIONS ----------
+        if any(m in basse for m in ["équation", "equation", "résous", "resous", "résoudre", "resoudre", "trouve x", "trouver x"]):
+            expr = self._extraire_equation(p)
+            if expr:
+                return ("equation", expr, None)
+            return ("equation", p, None)
+
+        # ---------- DÉRIVÉE ----------
+        if any(m in basse for m in ["dérivée", "derivee", "dériver", "deriver", "dérivée de", "derivee de", "d/dx"]):
+            expr = self._extraire_expression_math(p)
+            if expr:
+                return ("derivee", expr, None)
+            return ("derivee", p, None)
+
+        # ---------- INTÉGRALE ----------
+        if any(m in basse for m in ["intégrale", "integrale", "intégrer", "integrer", "∫", "aire sous", "primitive"]):
+            bornes = self._extraire_bornes_integrale(p)
+            if bornes:
+                expr, a, b = bornes
+                return ("integrale", f"{expr}, {a}, {b}", None)
+            expr = self._extraire_expression_math(p)
+            if expr:
+                return ("integrale", expr, None)
+            return ("integrale", p, None)
+
+        # ---------- STATISTIQUES ----------
+        if any(m in basse for m in ["moyenne", "moyenne de", "calcule la moyenne"]):
+            expr = self._extraire_nombres(p)
+            if expr:
+                return ("stats", f"stats {expr}", None)
+        if any(m in basse for m in ["variance", "variance de", "écart-type", "ecart-type", "statistiques", "statistiques de"]):
+            expr = self._extraire_nombres(p)
+            if expr:
+                return ("stats", f"stats {expr}", None)
+        if any(m in basse for m in ["régression", "regression", "régression linéaire", "regression lineaire"]):
+            return ("regression", p, None)
+        if any(m in basse for m in ["binomiale", "binom", "loi binomiale", "probabilité binomiale", "probabilite binomiale"]):
+            return ("binom", p, None)
+        if any(m in basse for m in ["normale", "loi normale", "gaussienne", "densité normale", "densite normale"]):
+            return ("normale", p, None)
+
+        # ---------- PHYSIQUE - CINÉMATIQUE / DYNAMIQUE ----------
+        if any(m in basse for m in ["cinématique", "cinematique", "mouvement rectiligne", "mru", "mrua", "projectile", "pendule"]):
+            return ("cinema", p, None)
+        if any(m in basse for m in ["force", "poids", "énergie cinétique", "energie cinetique", "énergie potentielle", "energie potentielle",
+                                    "travail", "puissance", "impulsion", "élastique", "elastique", "newton"]):
+            return ("dyn", p, None)
+
+        # ---------- PHYSIQUE - QUANTIQUE ----------
+        if any(m in basse for m in ["quantique", "quant", "particule dans une boîte", "particule dans une boite", "boîte", "boite",
+                                    "oscillateur harmonique", "hydrogène", "hydrogene", "heisenberg", "incertitude"]):
+            return ("quant", p, None)
+
+        # ---------- PHYSIQUE - ONDES / ÉNERGIE ----------
+        if any(m in basse for m in ["vitesse d'onde", "vitesse donde", "doppler", "interférence", "interference", "franges",
+                                    "rendement", "énergie thermique", "energie thermique", "énergie électrique", "energie electrique",
+                                    "effet joule", "joule", "chaleur"]):
+            return ("onde", p, None)
+
+        # ---------- MATHS AVANCÉES - MATRICES ----------
+        if any(m in basse for m in ["matrice", "matrices", "déterminant", "determinant", "inverse de matrice", "rang de matrice",
+                                    "valeurs propres", "trace de matrice"]):
+            return ("matrice", p, None)
+
+        # ---------- OUTILS - CONVERSION ----------
+        if any(m in basse for m in ["convertir", "conversion", "en mètres", "en cm", "en kg", "en secondes", "unité"]):
+            return ("conversion", p, None)
+
+        # ---------- OUTILS - CONSTANTES ----------
+        if any(m in basse for m in ["constante", "valeur de la constante", "vitesse de la lumière", "constante de planck",
+                                    "constante de gravitation", "nombre d'avogadro"]):
+            return ("constante", p, None)
+
+        # ---------- GRAPHIQUE ----------
+        if any(m in basse for m in ["tracer", "graphique", "courbe", "dessiner", "tracer la courbe", "représentation graphique"]):
+            return ("graphique", p, None)
+
+        return (None, None, None)
+
+    # ------------------------------------------------------------------
+    # Extraction helpers
+    # ------------------------------------------------------------------
+    def _extraire_expression_math(self, phrase: str) -> Optional[str]:
+        """Tente d'extraire une expression mathématique d'une phrase naturelle."""
+        basse = phrase.lower()
+        # Mots à supprimer (commandes en français)
+        stopwords = [
+            "combien font", "combien fait", "calcule", "calculer", "fais le calcul",
+            "dérivée de", "derivee de", "dériver", "deriver", "d/dx",
+            "intégrale de", "integrale de", "intégrer", "integrer",
+            "résous", "resous", "résoudre", "resoudre", "trouve x", "trouver x",
+            "équation", "equation", "pour", "le", "la", "les", "de", "du", "un", "une",
+            "que", "est", "egal", "égale", "égaux", "égale à", "égale a",
+            "de", "à", "a", "et", "avec", "sur", "dans",
+        ]
+        expr = basse
+        for s in stopwords:
+            expr = expr.replace(s, " ")
+        # Garder uniquement caractères mathématiques
+        expr = re.sub(r"[^\d\+\-\*\/\^\.\,\s\(\)xyzabcxyz]", " ", expr)
+        expr = re.sub(r"\s+", " ", expr).strip()
+        if not expr:
+            return None
+        return expr if len(expr) > 0 else None
+
+    def _extraire_equation(self, phrase: str) -> Optional[str]:
+        """Extrait une équation d'une phrase naturelle."""
+        basse = phrase.lower()
+        # Chercher "égale à"
+        if "égale à" in basse or "égale a" in basse:
+            parties = re.split(r"égale à|égale a", basse)
+            if len(parties) == 2:
+                g = self._extraire_expression_math(parties[0])
+                d = self._extraire_expression_math(parties[1])
+                if g and d:
+                    return f"{g} = {d}"
+        if "=" in basse:
+            # Nettoyer les deux côtés
+            parties = basse.split("=", 1)
+            g = self._extraire_expression_math(parties[0])
+            d = self._extraire_expression_math(parties[1])
+            if g and d:
+                return f"{g} = {d}"
+        # Sinon : expression seule = 0
+        expr = self._extraire_expression_math(phrase)
+        if expr:
+            return f"{expr} = 0"
+        return None
+
+    def _extraire_bornes_integrale(self, phrase: str) -> Optional[Tuple[str, str, str]]:
+        """Extrait expression et bornes d'une intégrale 'de X à Y'."""
+        basse = phrase.lower()
+        # Chercher "de X à Y" ou "de X a Y" avec notation scientifique
+        m = re.search(r"de\s+(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*(?:à|a)\s*(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)", basse)
+        if not m:
+            return None
+        a, b = m.group(1), m.group(2)
+        # Extraire l'expression : enlever les bornes et les mots-clés
+        expr_phrase = basse
+        # Retirer le motif "de X à Y" ou "de X a Y"
+        expr_phrase = re.sub(r"de\s+-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?\s*(?:à|a)\s*-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?", " ", expr_phrase)
+        # Retirer les mots-clés d'intégrale
+        for kw in ["intégrale", "integrale", "intégrer", "integrer", "∫", "aire sous", "primitive", "de"]:
+            expr_phrase = expr_phrase.replace(kw, " ")
+        expr_phrase = re.sub(r"\s+", " ", expr_phrase).strip()
+        # Nettoyer les caractères non mathématiques
+        expr_phrase = re.sub(r"[^\d\+\-\*\/\^\.\,\s\(\)xyzabcxyz]", " ", expr_phrase)
+        expr_phrase = re.sub(r"\s+", " ", expr_phrase).strip()
+        if not expr_phrase:
+            return None
+        return (expr_phrase, a, b)
+
+    def _extraire_nombres_ordres(self, phrase: str) -> List[str]:
+        """Extrait les nombres dans l'ordre d'apparition (incluant notation scientifique)."""
+        return re.findall(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?", phrase)
+
+    def _extraire_nombres(self, phrase: str) -> Optional[str]:
+        """Extrait une liste de nombres d'une phrase."""
+        nombres = re.findall(r"-?\d+(?:\.\d+)?", phrase)
+        if nombres:
+            return " ".join(nombres)
+        return None
+
+    def executer(self, domaine: str, commande: str, params: Optional[dict] = None) -> str:
+        """Exécute la commande selon le domaine détecté."""
+        m = self.moteur
+        try:
+            if domaine == "calcul":
+                expr, val = m.evaluer_expression(commande)
+                return f"{expr} = {m._fmt(val) if val is not None else val}"
+            elif domaine == "equation":
+                return m.resoudre_equation(commande)
+            elif domaine == "derivee":
+                return m.calculer_derivee(f"derivee({commande})")
+            elif domaine == "integrale":
+                return m.calculer_integrale(f"integrale({commande})")
+            elif domaine == "stats":
+                return m.statistiques(f"stats {commande}")
+            elif domaine == "regression":
+                return m.regression_lineaire(commande)
+            elif domaine == "binom":
+                return m.probabilite_binomial(commande)
+            elif domaine == "normale":
+                return m.probabilite_normale(commande)
+            elif domaine == "cinema":
+                return m.physique_cinematique(commande)
+            elif domaine == "dyn":
+                # Construire la commande technique à partir des nombres détectés
+                nums = self._extraire_nombres_ordres(commande)
+                basse = commande.lower()
+                if "énergie cinétique" in basse or "energie cinetique" in basse:
+                    if len(nums) >= 2:
+                        return m.physique_dynamique(f"dyn ec {nums[0]} {nums[1]}")
+                if "poids" in basse:
+                    if len(nums) >= 1:
+                        return m.physique_dynamique(f"dyn poids {nums[0]}")
+                if "force" in basse:
+                    if len(nums) >= 2:
+                        return m.physique_dynamique(f"dyn force {nums[0]} {nums[1]}")
+                if "énergie potentielle" in basse or "energie potentielle" in basse:
+                    if len(nums) >= 2:
+                        return m.physique_dynamique(f"dyn ep {nums[0]} {nums[1]}")
+                if "travail" in basse:
+                    if len(nums) >= 2:
+                        return m.physique_dynamique(f"dyn travail {nums[0]} {nums[1]}")
+                if "puissance" in basse:
+                    if len(nums) >= 2:
+                        return m.physique_dynamique(f"dyn puissance {nums[0]} {nums[1]}")
+                if "impulsion" in basse:
+                    if len(nums) >= 2:
+                        return m.physique_dynamique(f"dyn impulsion {nums[0]} {nums[1]}")
+                if "élastique" in basse or "elastique" in basse:
+                    if len(nums) >= 2:
+                        return m.physique_dynamique(f"dyn elastique {nums[0]} {nums[1]}")
+                return m.physique_dynamique(commande)
+            elif domaine == "quant":
+                nums = self._extraire_nombres_ordres(commande)
+                basse = commande.lower()
+                if "boîte" in basse or "boite" in basse:
+                    if len(nums) >= 3:
+                        return m.physique_quantique(f"quant boite {int(float(nums[0]))} {nums[1]} {nums[2]}")
+                if "harmonique" in basse or "oscillateur" in basse:
+                    if len(nums) >= 3:
+                        return m.physique_quantique(f"quant harmonique {int(float(nums[0]))} {nums[1]} {nums[2]}")
+                if "hydrogène" in basse or "hydrogene" in basse:
+                    if len(nums) >= 1:
+                        return m.physique_quantique(f"quant hydrogene {int(float(nums[0]))}")
+                if "heisenberg" in basse or "incertitude" in basse:
+                    if len(nums) >= 2:
+                        return m.physique_quantique(f"quant heisenberg {nums[0]} {nums[1]}")
+                return m.physique_quantique(commande)
+            elif domaine == "onde":
+                return m.physique_ondes_energie(commande)
+            elif domaine == "matrice":
+                if any(a in commande.lower() for a in {".det", ".inv", ".rang", ".prop", ".trace"}):
+                    return m.analyse_matrice(commande)
+                return m.operation_matrice_avancee(commande)
+            elif domaine == "conversion":
+                return m.convertir_unites(commande)
+            elif domaine == "constante":
+                return m.constante_physique(commande)
+            elif domaine == "graphique":
+                return "Utilisez l'onglet Graphiques pour tracer f(x)."
+            else:
+                return f"Je n'ai pas compris la demande : {commande}"
+        except Exception as exc:
+            return f"Erreur lors de l'exécution : {exc}"
+
+
+# ===========================================================================
 # PALETTE MODERNE ET LUMINEUSE (accessible enfants + adultes)
 # ===========================================================================
 C = {
@@ -817,6 +1093,7 @@ class MathCalcApp:
         self.root.configure(bg=C["bg"])
 
         self.moteur = MoteurCalcul()
+        self.nlp = InterpreteurNaturel(self.moteur)
         self._setup_styles()
         self._construire_interface()
         self._verifier_dependances()
@@ -855,6 +1132,7 @@ class MathCalcApp:
         self._onglet_maths_avancees()
         self._onglet_physique()
         self._onglet_outils()
+        self._onglet_langage_naturel()
         self._onglet_historique()
 
         self.status = tk.Label(self.root, text="Prêt", bg=C["surface"], fg=C["text_m"],
@@ -1042,19 +1320,44 @@ class MathCalcApp:
         if not entree:
             return
         try:
-            if "=" in entree and not entree.lower().startswith("convertir"):
-                texte = self.moteur.resoudre_equation(entree)
-            elif any(m in entree.lower() for m in {"derivee","dérivée","deriver","d/dx"}):
-                texte = self.moteur.calculer_derivee(entree)
-            elif any(m in entree.lower() for m in {"integrale","intégrale","∫"}):
-                texte = self.moteur.calculer_integrale(entree)
-            elif entree.lower().startswith("convertir"):
-                texte = self.moteur.convertir_unites(entree)
-            elif entree.lower().startswith("constante"):
-                texte = self.moteur.constante_physique(entree)
+            # 1. Tentative d'interprétation en langage naturel
+            domaine, commande, params = self.nlp.interpreter(entree)
+            if domaine is not None and commande is not None:
+                texte = self.nlp.executer(domaine, commande, params)
+                domaines_noms = {
+                    "calcul": "🧮 Calcul",
+                    "equation": "📐 Équation",
+                    "derivee": "∂ Dérivée",
+                    "integrale": "∫ Intégrale",
+                    "stats": "📊 Statistiques",
+                    "regression": "📉 Régression",
+                    "binom": "🎲 Binomiale",
+                    "normale": "🔔 Normale",
+                    "cinema": "🎬 Cinématique",
+                    "dyn": "⚡ Dynamique",
+                    "quant": "⚛️ Quantique",
+                    "onde": "🌊 Ondes/Énergie",
+                    "matrice": "🔷 Matrice",
+                    "conversion": "📏 Conversion",
+                    "constante": "⚛️ Constante",
+                    "graphique": "📈 Graphique",
+                }
+                texte = f"[{domaines_noms.get(domaine, domaine)}]\n{texte}"
             else:
-                expr, val = self.moteur.evaluer_expression(entree)
-                texte = f"{expr} = {self.moteur._fmt(val) if val is not None else val}"
+                # 2. Fallback : exécution directe (syntaxe technique)
+                if "=" in entree and not entree.lower().startswith("convertir"):
+                    texte = self.moteur.resoudre_equation(entree)
+                elif any(m in entree.lower() for m in {"derivee","dérivée","deriver","d/dx"}):
+                    texte = self.moteur.calculer_derivee(entree)
+                elif any(m in entree.lower() for m in {"integrale","intégrale","∫"}):
+                    texte = self.moteur.calculer_integrale(entree)
+                elif entree.lower().startswith("convertir"):
+                    texte = self.moteur.convertir_unites(entree)
+                elif entree.lower().startswith("constante"):
+                    texte = self.moteur.constante_physique(entree)
+                else:
+                    expr, val = self.moteur.evaluer_expression(entree)
+                    texte = f"{expr} = {self.moteur._fmt(val) if val is not None else val}"
         except Exception as exc:
             texte = f"Erreur : {exc}"
         self.resultat_calc.delete("1.0", tk.END)
@@ -1248,6 +1551,122 @@ class MathCalcApp:
     def executer_constante(self):
         t = self.moteur.constante_physique(self.entree_const.get())
         self.resultat_outils.delete("1.0", tk.END); self.resultat_outils.insert(tk.END, t)
+
+    # ---------- Langage Naturel ----------
+    def _onglet_langage_naturel(self):
+        frame = self._creer_onglet("Langage Naturel", "💬")
+
+        # Intro
+        intro = tk.Label(frame,
+                         text="Posez votre question en français courant. MathCalc comprend et résout automatiquement.",
+                         font=("Segoe UI", 11, "italic"), bg=C["bg"], fg=C["text_m"])
+        intro.pack(anchor=tk.W, padx=10, pady=(10, 5))
+
+        # Saisie
+        tk.Label(frame, text="Votre question :", font=("Segoe UI", 10, "bold"),
+                 bg=C["bg"], fg=C["text"]).pack(anchor=tk.W, padx=10, pady=(8, 2))
+        self.entree_nlp = ttk.Entry(frame, font=("Segoe UI", 12), width=90)
+        self.entree_nlp.pack(fill=tk.X, padx=10, pady=(0, 8))
+        self.entree_nlp.bind("<Return>", lambda e: self.executer_nlp())
+
+        bf = tk.Frame(frame, bg=C["bg"]); bf.pack(fill=tk.X, padx=10, pady=6)
+        self._ajouter_bouton(bf, "Résoudre", self.executer_nlp, "💡", width=150)
+        self._ajouter_bouton(bf, "Effacer", lambda: self.entree_nlp.delete(0, tk.END), "🗑",
+                             bg=C["danger"], width=150)
+
+        # Exemples guidés par domaine
+        ex_frame = tk.LabelFrame(frame, text="Exemples de questions naturelles",
+                                 bg=C["bg"], fg=C["text"], font=("Segoe UI", 10, "bold"))
+        ex_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=8)
+
+        exemples = [
+            ("🧮 Calcul", [
+                "combien font 25 + 37 * 2",
+                "calcule la racine carrée de 144",
+            ]),
+            ("📐 Équation", [
+                "résous 2x + 5 = 15",
+                "trouve x pour x^2 - 5x + 6 = 0",
+            ]),
+            ("∂ Dérivée", [
+                "dérivée de x^2 + 3x + 2",
+                "dériver sin(x)",
+            ]),
+            ("∫ Intégrale", [
+                "intégrale de x^2 de 0 à 2",
+                "intégrer x^3",
+            ]),
+            ("📊 Stats", [
+                "moyenne de 1 2 3 4 5",
+                "statistiques de 10 20 30 40 50",
+            ]),
+            ("⚡ Dynamique", [
+                "énergie cinétique de masse 2 vitesse 3",
+                "force de masse 5 accélération 2",
+            ]),
+            ("⚛️ Quantique", [
+                "énergie particule dans une boîte n=1 masse 9.11e-31 L=1e-10",
+                "incertitude heisenberg dx=1e-10 dp=1e-20",
+            ]),
+            ("📏 Conversion", [
+                "convertir 100 cm en m",
+                "convertir 5 km en m",
+            ]),
+            ("⚛️ Constante", [
+                "constante c",
+                "valeur de la constante de planck",
+            ]),
+        ]
+
+        # Afficher les exemples en colonnes
+        col_frame = tk.Frame(ex_frame, bg=C["bg"])
+        col_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
+        col_idx = 0
+        for domaine, liste in exemples:
+            cf = tk.Frame(col_frame, bg=C["surface"], relief=tk.FLAT, bd=1,
+                          highlightbackground=C["border"], highlightthickness=1)
+            cf.grid(row=0, column=col_idx, padx=4, pady=4, sticky="nsew")
+            col_idx += 1
+            tk.Label(cf, text=domaine, font=("Segoe UI", 9, "bold"),
+                     bg=C["surface"], fg=C["primary"]).pack(anchor=tk.W, padx=6, pady=(4, 2))
+            for ex in liste:
+                bt = tk.Button(cf, text=ex, command=lambda val=ex: self.remplir_nlp(val),
+                               bg="#ffffff", fg=C["text"], font=("Segoe UI", 9),
+                               relief=tk.FLAT, bd=1, highlightbackground=C["border"],
+                               highlightthickness=1, cursor="hand2", anchor=tk.W,
+                               width=34, justify=tk.LEFT)
+                bt.pack(anchor=tk.W, padx=6, pady=2)
+        # Configurer la grille pour s'étendre
+        for i in range(col_idx):
+            col_frame.grid_columnconfigure(i, weight=1)
+
+        self.resultat_nlp = self._ajouter_resultat(frame)
+
+    def remplir_nlp(self, valeur: str):
+        self.entree_nlp.delete(0, tk.END)
+        self.entree_nlp.insert(0, valeur)
+
+    def executer_nlp(self):
+        entree = self.entree_nlp.get().strip()
+        if not entree:
+            return
+        domaine, commande, params = self.nlp.interpreter(entree)
+        if domaine is not None and commande is not None:
+            texte = self.nlp.executer(domaine, commande, params)
+            domaines_noms = {
+                "calcul": "🧮 Calcul", "equation": "📐 Équation", "derivee": "∂ Dérivée",
+                "integrale": "∫ Intégrale", "stats": "📊 Statistiques", "regression": "📉 Régression",
+                "binom": "🎲 Binomiale", "normale": "🔔 Normale", "cinema": "🎬 Cinématique",
+                "dyn": "⚡ Dynamique", "quant": "⚛️ Quantique", "onde": "🌊 Ondes/Énergie",
+                "matrice": "🔷 Matrice", "conversion": "📏 Conversion", "constante": "⚛️ Constante",
+                "graphique": "📈 Graphique",
+            }
+            texte = f"[{domaines_noms.get(domaine, domaine)}]\nQuestion : {entree}\n\n{texte}"
+        else:
+            texte = f"Je n'ai pas compris cette question. Essayez par exemple :\n• 'résous 2x + 5 = 15'\n• 'dérivée de x^2 + 3x + 2'\n• 'moyenne de 1 2 3 4 5'\n• 'énergie cinétique de masse 2 vitesse 3'"
+        self.resultat_nlp.delete("1.0", tk.END)
+        self.resultat_nlp.insert(tk.END, texte)
+        self.status.config(text="Langage naturel traité")
 
     # ---------- Historique ----------
     def _onglet_historique(self):
