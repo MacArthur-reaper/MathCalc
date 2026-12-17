@@ -93,6 +93,7 @@ class ModernButton(tk.Canvas):
             bg=parent["bg"] if hasattr(parent, "bg") else COLORS["bg"],
         )
         self.command = command
+        self.text = text
         self.bg = bg
         self.fg = fg
         self.width = width
@@ -114,7 +115,7 @@ class ModernButton(tk.Canvas):
         x0, y0, x1, y1 = 2, 2, self.width - 2, self.height - 2
         r = self.radius
         self.create_round_rect(x0, y0, x1, y1, r, fill=c, outline="")
-        label = f"{self.icon}  {text}" if self.icon else text
+        label = f"{self.icon}  {self.text}" if self.icon else self.text
         self.create_text(
             self.width // 2,
             self.height // 2,
@@ -152,7 +153,7 @@ class ModernButton(tk.Canvas):
         x0, y0, x1, y1 = 2, 2, self.width - 2, self.height - 2
         r = self.radius
         self.create_round_rect(x0, y0, x1, y1, r, fill=c, outline="")
-        label = f"{self.icon}  {self._text}" if hasattr(self, "_text") else ""
+        label = f"{self.icon}  {self.text}" if self.text else ""
         self.create_text(
             self.width // 2,
             self.height // 2,
