@@ -2,12 +2,10 @@
 # -*- coding: utf-8 -*-
 """
 MathCalc - Calculatrice Scientifique Avancée
-============================================
-Application desktop moderne, complète et facile d'utilisation.
-Résout mathématiques, statistiques, physique avancée avec explications détaillées.
+Application desktop moderne, rapide et accessible à tous (enfants 6+ et adultes).
+Résout mathématiques, statistiques et physique avec explications en français.
 
-Auteur : MathCalc
-Version : 2.0
+Dépendances : tkinter (stdlib), sympy, numpy, matplotlib
 """
 
 from __future__ import annotations
@@ -16,8 +14,8 @@ import math
 import cmath
 import re
 import tkinter as tk
-from tkinter import ttk, messagebox, scrolledtext, filedialog
-from typing import Optional, List, Tuple, Dict, Any, Union
+from tkinter import ttk, messagebox, scrolledtext, font as tkfont
+from typing import Optional, List, Dict, Any, Union, Tuple
 
 # ---------------------------------------------------------------------------
 # Dépendances optionnelles
@@ -45,207 +43,69 @@ except Exception:
 
 
 # ===========================================================================
-# PALETTE & STYLE MODERNE
+# PALETTE MODERNE ET LUMINEUSE (accessible enfants + adultes)
 # ===========================================================================
-COLORS = {
-    "bg": "#f0f4f8",
-    "surface": "#ffffff",
-    "primary": "#4f46e5",      # indigo
-    "primary_hover": "#4338ca",
-    "secondary": "#06b6d4",    # cyan
-    "accent": "#10b981",       # emerald
-    "danger": "#ef4444",       # red
-    "warning": "#f59e0b",      # amber
-    "text": "#1f2937",
-    "text_secondary": "#6b7280",
-    "border": "#e5e7eb",
-    "success": "#22c55e",
-    "card": "#ffffff",
+C = {
+    "bg":        "#f8fafc",
+    "surface":   "#ffffff",
+    "primary":   "#2563eb",   # bleu vif professionnel
+    "primary_d": "#1d4ed8",
+    "secondary": "#06b6d4",   # cyan
+    "accent":    "#10b981",   # vert
+    "warn":      "#f59e0b",   # orange
+    "danger":    "#ef4444",   # rouge
+    "text":      "#111827",
+    "text_m":    "#6b7280",
+    "border":    "#e5e7eb",
+    "card":      "#f1f5f9",
+    "success":   "#22c55e",
 }
 
-TAB_COLORS = [
-    "#4f46e5", "#06b6d4", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899",
-]
-
-
-class ModernButton(tk.Canvas):
-    """Bouton moderne avec effet de survol et couleurs personnalisées."""
-
-    def __init__(
-        self,
-        parent,
-        text: str,
-        command=None,
-        bg: str = COLORS["primary"],
-        fg: str = "#ffffff",
-        width: int = 150,
-        height: int = 40,
-        radius: int = 12,
-        font: tuple = ("Segoe UI", 10, "bold"),
-        icon: str = "",
-    ):
-        super().__init__(
-            parent,
-            width=width,
-            height=height,
-            highlightthickness=0,
-            bd=0,
-            bg=parent["bg"] if hasattr(parent, "bg") else COLORS["bg"],
-        )
-        self.command = command
-        self.text = text
-        self.bg = bg
-        self.fg = fg
-        self.width = width
-        self.height = height
-        self.radius = radius
-        self.font = font
-        self.icon = icon
-        self._hovered = False
-
-        self._draw()
-        self.bind("<Enter>", self._on_enter)
-        self.bind("<Leave>", self._on_leave)
-        self.bind("<Button-1>", self._on_click)
-        self.bind("<ButtonRelease-1>", self._on_release)
-
-    def _draw(self):
-        self.delete("all")
-        c = self.bg if not self._hovered else self._lighten(self.bg, 0.1)
-        x0, y0, x1, y1 = 2, 2, self.width - 2, self.height - 2
-        r = self.radius
-        self.create_round_rect(x0, y0, x1, y1, r, fill=c, outline="")
-        label = f"{self.icon}  {self.text}" if self.icon else self.text
-        self.create_text(
-            self.width // 2,
-            self.height // 2,
-            text=label,
-            fill=self.fg,
-            font=self.font,
-        )
-
-    @staticmethod
-    def _lighten(hex_color: str, factor: float) -> str:
-        hex_color = hex_color.lstrip("#")
-        rgb = tuple(int(hex_color[i : i + 2], 16) for i in (0, 2, 4))
-        rgb = tuple(min(255, int(c + (255 - c) * factor)) for c in rgb)
-        return "#{:02x}{:02x}{:02x}".format(*rgb)
-
-    def _on_enter(self, _):
-        self._hovered = True
-        self._draw()
-
-    def _on_leave(self, _):
-        self._hovered = False
-        self._draw()
-
-    def _on_click(self, _):
-        self._draw_pressed()
-
-    def _on_release(self, _):
-        self._draw()
-        if self.command:
-            self.command()
-
-    def _draw_pressed(self):
-        self.delete("all")
-        c = self._darken(self.bg, 0.15)
-        x0, y0, x1, y1 = 2, 2, self.width - 2, self.height - 2
-        r = self.radius
-        self.create_round_rect(x0, y0, x1, y1, r, fill=c, outline="")
-        label = f"{self.icon}  {self.text}" if self.text else ""
-        self.create_text(
-            self.width // 2,
-            self.height // 2,
-            text=label,
-            fill=self.fg,
-            font=self.font,
-        )
-
-    @staticmethod
-    def _darken(hex_color: str, factor: float) -> str:
-        hex_color = hex_color.lstrip("#")
-        rgb = tuple(int(hex_color[i : i + 2], 16) for i in (0, 2, 4))
-        rgb = tuple(max(0, int(c * (1 - factor))) for c in rgb)
-        return "#{:02x}{:02x}{:02x}".format(*rgb)
-
-    def create_round_rect(self, x1, y1, x2, y2, r, **kwargs):
-        points = [
-            x1 + r, y1,
-            x2 - r, y1,
-            x2, y1,
-            x2, y1 + r,
-            x2, y2 - r,
-            x2, y2,
-            x2 - r, y2,
-            x1 + r, y2,
-            x1, y2,
-            x1, y2 - r,
-            x1, y1 + r,
-            x1, y1,
-        ]
-        return self.create_polygon(points, smooth=True, **kwargs)
-
-
 # ===========================================================================
-# MOTEUR DE CALCUL
+# MOTEUR DE CALCUL (robuste, rapide, cache)
 # ===========================================================================
 class MoteurCalcul:
-    """Moteur de calcul scientifique et physique."""
-
     CONSTANTES: Dict[str, float] = {
-        "c": 299_792_458.0,
-        "g": 9.80665,
-        "G": 6.67430e-11,
-        "h": 6.62607015e-34,
-        "hbar": 1.054571817e-34,
-        "k": 1.380649e-23,
-        "e": 1.602176634e-19,
-        "me": 9.1093837015e-31,
-        "mp": 1.67262192369e-27,
-        "Na": 6.02214076e23,
-        "R": 8.314462618,
-        "epsilon0": 8.8541878128e-12,
-        "mu0": 1.25663706212e-6,
-        "atm": 101325.0,
-        "sigma": 5.670374419e-8,
-        "pi": math.pi,
-        "euler": math.e,
+        "c": 299_792_458.0, "g": 9.80665, "G": 6.67430e-11,
+        "h": 6.62607015e-34, "hbar": 1.054571817e-34, "k": 1.380649e-23,
+        "e": 1.602176634e-19, "me": 9.1093837015e-31, "mp": 1.67262192369e-27,
+        "Na": 6.02214076e23, "R": 8.314462618, "epsilon0": 8.8541878128e-12,
+        "mu0": 1.25663706212e-6, "atm": 101325.0, "sigma": 5.670374419e-8,
+        "pi": math.pi, "euler": math.e,
     }
-
-    UNITES_LONGUEUR = {"nm": 1e-9, "µm": 1e-6, "um": 1e-6, "mm": 1e-3,
-                       "cm": 1e-2, "dm": 1e-1, "m": 1.0, "dam": 1e1,
-                       "hm": 1e2, "km": 1e3, "pouce": 0.0254, "pied": 0.3048,
-                       "yard": 0.9144, "mile": 1609.344}
-    UNITES_MASSE = {"mg": 1e-6, "cg": 1e-5, "dg": 1e-4, "g": 1e-3,
-                    "hg": 1e-2, "kg": 1.0, "t": 1e3, "livre": 0.45359237,
-                    "once": 0.0283495231}
-    UNITES_TEMPS = {"ns": 1e-9, "µs": 1e-6, "us": 1e-6, "ms": 1e-3,
-                    "s": 1.0, "min": 60.0, "h": 3600.0, "j": 86400.0}
+    UNITES_LONGUEUR = {"nm":1e-9,"µm":1e-6,"um":1e-6,"mm":1e-3,"cm":1e-2,"dm":1e-1,
+                       "m":1.0,"dam":1e1,"hm":1e2,"km":1e3,"pouce":0.0254,"pied":0.3048,
+                       "yard":0.9144,"mile":1609.344}
+    UNITES_MASSE = {"mg":1e-6,"cg":1e-5,"dg":1e-4,"g":1e-3,"hg":1e-2,"kg":1.0,"t":1e3,
+                    "livre":0.45359237,"once":0.0283495231}
+    UNITES_TEMPS = {"ns":1e-9,"µs":1e-6,"us":1e-6,"ms":1e-3,"s":1.0,"min":60.0,
+                    "h":3600.0,"j":86400.0}
 
     def __init__(self) -> None:
         self.mode_degres: bool = True
         self.dernier_resultat: Optional[float] = None
         self.historique: List[str] = []
+        self._cache: Dict[str, Any] = {}
 
-    # ------------------------------------------------------------------
-    # Outils
-    # ------------------------------------------------------------------
+    # ---- formatage rapide ----
     @staticmethod
     def _fmt(n: Any) -> str:
-        if isinstance(n, complex):
-            if abs(n.imag) < 1e-12:
-                return MoteurCalcul._fmt(n.real)
-            return f"({MoteurCalcul._fmt(n.real)} + {MoteurCalcul._fmt(n.imag)}i)"
-        if isinstance(n, (int, float)):
-            if n == 0:
-                return "0"
-            if abs(n) >= 1e6 or abs(n) < 1e-4:
-                return f"{n:.6g}"
-            if float(n) == int(n):
-                return str(int(n))
-            return f"{n:.6g}".rstrip("0").rstrip(".")
-        return str(n)
+        try:
+            if isinstance(n, complex):
+                if abs(n.imag) < 1e-12:
+                    return MoteurCalcul._fmt(n.real)
+                return f"({MoteurCalcul._fmt(n.real)} + {MoteurCalcul._fmt(n.imag)}i)"
+            if isinstance(n, (int, float)):
+                if n == 0:
+                    return "0"
+                if abs(n) >= 1e6 or abs(n) < 1e-4:
+                    return f"{n:.6g}"
+                if float(n) == int(n):
+                    return str(int(n))
+                return f"{n:.6g}".rstrip("0").rstrip(".")
+            return str(n)
+        except Exception:
+            return str(n)
 
     @staticmethod
     def _nombre(n: Any) -> Optional[float]:
@@ -277,47 +137,44 @@ class MoteurCalcul:
     def _atan(self, x): return self._from_rad(math.atan(x))
 
     # ------------------------------------------------------------------
-    # Calculatrice de base
+    # Expression simple (rapide, sécurisé)
     # ------------------------------------------------------------------
     def evaluer_expression(self, entree: str) -> Tuple[str, Optional[float]]:
         expr = entree
-        replacements = {"pi": "pi", "π": "pi", "e": "e", "sqrt": "sqrt",
-                        "√": "sqrt", "ln": "log"}
-        for old, new in replacements.items():
+        for old, new in {"pi":"pi","π":"pi","e":"e","sqrt":"sqrt","√":"sqrt","ln":"log"}.items():
             expr = expr.replace(old, new)
-        contexte = {
-            "sin": self._sin, "cos": self._cos, "tan": self._tan,
-            "asin": self._asin, "acos": self._acos, "atan": self._atan,
-            "sinh": math.sinh, "cosh": math.cosh, "tanh": math.tanh,
-            "log": math.log10, "ln": math.log, "log10": math.log10,
-            "exp": math.exp, "sqrt": math.sqrt, "abs": abs,
-            "fact": math.factorial, "factoriel": math.factorial,
-            "pi": math.pi, "e": math.e,
+        ctx = {
+            "sin":self._sin,"cos":self._cos,"tan":self._tan,
+            "asin":self._asin,"acos":self._acos,"atan":self._atan,
+            "sinh":math.sinh,"cosh":math.cosh,"tanh":math.tanh,
+            "log":math.log10,"ln":math.log,"log10":math.log10,
+            "exp":math.exp,"sqrt":math.sqrt,"abs":abs,
+            "fact":math.factorial,"factoriel":math.factorial,
+            "pi":math.pi,"e":math.e,
             "ans": self.dernier_resultat if self.dernier_resultat is not None else 0,
         }
-        contexte.update(self.CONSTANTES)
+        ctx.update(self.CONSTANTES)
         try:
-            resultat = eval(expr, {"__builtins__": {}}, contexte)
+            r = eval(expr, {"__builtins__":{}}, ctx)
         except Exception:
-            expr2 = re.sub(r"(\d)([a-zA-Z])", r"\1*\2", entree)
-            expr2 = expr2.replace("^", "**")
+            expr2 = re.sub(r"(\d)([a-zA-Z])", r"\1*\2", entree).replace("^","**")
             try:
-                resultat = eval(expr2, {"__builtins__": {}}, contexte)
+                r = eval(expr2, {"__builtins__":{}}, ctx)
                 entree = expr2
             except Exception as exc:
                 raise ValueError(f"Impossible d'évaluer : {exc}")
-        self.dernier_resultat = float(resultat) if isinstance(resultat, (int, float)) else None
-        return entree.replace("**", "^"), self.dernier_resultat
+        self.dernier_resultat = float(r) if isinstance(r,(int,float)) else None
+        return entree.replace("**","^"), self.dernier_resultat
 
     # ------------------------------------------------------------------
-    # Équations
+    # Équations (1er, 2nd degré, n-inconnues)
     # ------------------------------------------------------------------
     def resoudre_equation(self, entree: str) -> str:
         if not HAS_SYMPY:
-            return "sympy requis pour la résolution d'équations."
+            return "sympy requis (pip install sympy)."
         eq = self._normaliser(entree)
         if "=" not in eq:
-            return "Ce n'est pas une équation."
+            return "Ce n'est pas une équation (signe '=' manquant)."
         g, d = eq.split("=", 1)
         try:
             expr = sp.expand(sp.sympify(g) - sp.sympify(d))
@@ -328,7 +185,7 @@ class MoteurCalcul:
             return "Aucune inconnue détectée."
         lignes = [f"Résolution de : {entree}",
                   f"Inconnue(s) : {', '.join(str(s) for s in symboles)}", ""]
-        lignes.append("Regroupement : ⇔ " + str(expr) + " = 0")
+        lignes.append(f"Regroupement : ⇔ {expr} = 0")
         lignes.append("")
         if len(symboles) == 1:
             var = symboles[0]
@@ -341,16 +198,16 @@ class MoteurCalcul:
                     x = -bf / af
                     lignes += [
                         "Type : premier degré (ax + b = 0)",
-                        f"a = {self._fmt(af)}, b = {self._fmt(bf)}",
+                        f"a = {self._fmt(af)},  b = {self._fmt(bf)}",
                         f"x = -({self._fmt(bf)}) / {self._fmt(af)} = {self._fmt(x)}",
-                        f"\nRésultat : {var} = {self._fmt(x)}",
+                        f"\n✅ Résultat : {var} = {self._fmt(x)}",
                     ]
                     res = f"{var} = {self._fmt(x)}"
                 else:
                     try:
                         sol = sp.solve(sp.Eq(expr, 0), var)[0]
-                        lignes += [f"Résolution formelle : {var} = {sol}",
-                                   f"\nRésultat : {var} = {sol}"]
+                        lignes += ["Résolution formelle", f"{var} = {sol}",
+                                   f"\n✅ Résultat : {var} = {sol}"]
                         res = f"{var} = {sol}"
                     except Exception as exc2:
                         return f"Erreur : {exc2}"
@@ -360,7 +217,7 @@ class MoteurCalcul:
                 if af is None or bf is None or cf is None or abs(af) < 1e-12:
                     try:
                         sols = sp.solve(sp.Eq(expr, 0), var)
-                        lignes.append("Type : second degré (résolution formelle)")
+                        lignes.append("Type : second degré (formel)")
                         for s in sols:
                             lignes.append(f"  {var} = {s}")
                         res = ", ".join(f"{var}={s}" for s in sols)
@@ -370,29 +227,31 @@ class MoteurCalcul:
                     delta = bf * bf - 4 * af * cf
                     lignes += [
                         "Type : second degré (ax² + bx + c = 0)",
-                        f"a = {self._fmt(af)}, b = {self._fmt(bf)}, c = {self._fmt(cf)}",
-                        f"Δ = ({self._fmt(bf)})² - 4 × ({self._fmt(af)}) × ({self._fmt(cf)}) = {self._fmt(delta)}",
+                        f"a = {self._fmt(af)},  b = {self._fmt(bf)},  c = {self._fmt(cf)}",
+                        f"Δ = b² - 4ac = ({self._fmt(bf)})² - 4 × ({self._fmt(af)}) × ({self._fmt(cf)}) = {self._fmt(delta)}",
                     ]
                     if delta < -1e-12:
                         r = cmath.sqrt(delta)
                         x1, x2 = (-bf - r) / (2 * af), (-bf + r) / (2 * af)
-                        lignes += [f"Δ < 0 : pas de solution réelle.",
+                        lignes += ["Δ < 0 : pas de solution réelle (complexes)",
                                    f"x₁ = {self._fmt(x1)}", f"x₂ = {self._fmt(x2)}",
-                                   f"\nRésultat : x₁ = {self._fmt(x1)}, x₂ = {self._fmt(x2)} (complexes)"]
+                                   f"\n✅ Résultat : x₁ = {self._fmt(x1)},  x₂ = {self._fmt(x2)} (complexes)"]
                         res = f"complexes : {x1}, {x2}"
                     elif abs(delta) < 1e-12:
                         x = -bf / (2 * af)
-                        lignes += [f"Δ = 0 : solution double",
-                                   f"x = -({self._fmt(bf)}) / (2 × {self._fmt(af)}) = {self._fmt(x)}",
-                                   f"\nRésultat : {var} = {self._fmt(x)} (double)"]
+                        lignes += ["Δ = 0 : solution double",
+                                   f"x = -b/(2a) = -({self._fmt(bf)}) / (2 × {self._fmt(af)}) = {self._fmt(x)}",
+                                   f"\n✅ Résultat : {var} = {self._fmt(x)} (double)"]
                         res = f"{var} = {self._fmt(x)} (double)"
                     else:
                         rd = math.sqrt(delta)
                         x1, x2 = (-bf - rd) / (2 * af), (-bf + rd) / (2 * af)
-                        lignes += [f"Δ > 0 : deux solutions réelles",
-                                   f"x₁ = ({self._fmt(-bf)} - √{self._fmt(delta)}) / (2 × {self._fmt(af)}) = {self._fmt(x1)}",
-                                   f"x₂ = ({self._fmt(-bf)} + √{self._fmt(delta)}) / (2 × {self._fmt(af)}) = {self._fmt(x2)}",
-                                   f"\nRésultat : x₁ = {self._fmt(x1)}, x₂ = {self._fmt(x2)}"]
+                        lignes += [
+                            "Δ > 0 : deux solutions réelles distinctes",
+                            f"x₁ = (-b - √Δ)/(2a) = ({self._fmt(-bf)} - √{self._fmt(delta)}) / (2 × {self._fmt(af)}) = {self._fmt(x1)}",
+                            f"x₂ = (-b + √Δ)/(2a) = ({self._fmt(-bf)} + √{self._fmt(delta)}) / (2 × {self._fmt(af)}) = {self._fmt(x2)}",
+                            f"\n✅ Résultat : x₁ = {self._fmt(x1)},  x₂ = {self._fmt(x2)}",
+                        ]
                         res = f"x₁ = {self._fmt(x1)}, x₂ = {self._fmt(x2)}"
             else:
                 try:
@@ -406,7 +265,7 @@ class MoteurCalcul:
         else:
             try:
                 sols = sp.solve([sp.Eq(expr, 0)], symboles, dict=True)
-                lignes.append("Système à n-inconnues (résolution formelle)")
+                lignes.append("Système à n-inconnues (formel)")
                 for s in sols:
                     lignes.append("  " + ", ".join(f"{sym} = {val}" for sym, val in s.items()))
                 res = "; ".join(str(s) for s in sols)
@@ -420,19 +279,17 @@ class MoteurCalcul:
     def resoudre_systeme_n(self, entree: str) -> str:
         if not HAS_SYMPY:
             return "sympy requis."
-        parties = [p.strip() for p in entree.replace("système", "").replace("systeme", "").split(";") if p.strip()]
+        parties = [p.strip() for p in entree.replace("système","").replace("systeme","").split(";") if p.strip()]
         if len(parties) < 2:
             return "Syntaxe : eq1 ; eq2 ; ... ; eqn"
-        symboles = set()
-        eqs = []
+        symboles = set(); eqs = []
         for p in parties:
             if "=" not in p:
                 return f"Équation invalide : {p}"
             g, d = p.split("=", 1)
-            eqs.append(sp.Eq(sp.sympify(self._normaliser(g.strip())),
-                             sp.sympify(self._normaliser(d.strip()))))
             eg = sp.sympify(self._normaliser(g.strip()))
             ed = sp.sympify(self._normaliser(d.strip()))
+            eqs.append(sp.Eq(eg, ed))
             symboles |= eg.free_symbols | ed.free_symbols
         symboles = sorted(symboles, key=lambda s: str(s))
         try:
@@ -446,7 +303,7 @@ class MoteurCalcul:
         for sym in symboles:
             lignes.append(f"  {sym} = {self._fmt(s.get(sym, sym))}")
         res = ", ".join(f"{sym}={s.get(sym, sym)}" for sym in symboles)
-        texte = "\n".join(lignes) + f"\n\nRésultat : {res}"
+        texte = "\n".join(lignes) + f"\n\n✅ Résultat : {res}"
         self._enregistrer(entree, texte, res)
         return texte
 
@@ -457,7 +314,7 @@ class MoteurCalcul:
         if not HAS_SYMPY:
             return "sympy requis."
         x = sp.symbols("x")
-        expr_str = self._extraire_entre_parentheses(entree, {"derivee", "dérivée", "deriver", "d/dx"})
+        expr_str = self._extraire(entree, {"derivee","dérivée","deriver","d/dx"})
         if expr_str is None:
             return "Syntaxe : derivee(expression)"
         expr_str = self._normaliser(expr_str)
@@ -474,8 +331,7 @@ class MoteurCalcul:
             if poly.degree() <= 5:
                 lignes.append("Détail :")
                 for terme in poly.terms():
-                    grad = terme[0][0]
-                    coef = terme[1]
+                    grad = terme[0][0]; coef = terme[1]
                     if grad == 0:
                         lignes.append(f"  • d/dx[{coef}] = 0 (constante)")
                     elif grad == 1:
@@ -484,7 +340,7 @@ class MoteurCalcul:
                         lignes.append(f"  • d/dx[{coef}*x^{grad}] = {coef*grad}*x^{grad-1}")
         except Exception:
             pass
-        lignes.append(f"\nRésultat : f'(x) = {der}")
+        lignes.append(f"\n✅ Résultat : f'(x) = {der}")
         texte = "\n".join(lignes)
         self._enregistrer(entree, texte, f"f'(x) = {der}")
         return texte
@@ -493,7 +349,7 @@ class MoteurCalcul:
         if not HAS_SYMPY:
             return "sympy requis."
         x = sp.symbols("x")
-        contenu = self._extraire_entre_parentheses(entree, {"integrale", "intégrale", "∫"})
+        contenu = self._extraire(entree, {"integrale","intégrale","∫"})
         if contenu is None:
             return "Syntaxe : integrale(expr) ou integrale(expr, a, b)"
         parties = [p.strip() for p in contenu.split(",")]
@@ -506,8 +362,8 @@ class MoteurCalcul:
         lignes = [f"Intégrale de f(x) = {expr}", ""]
         if len(parties) == 1:
             lignes += ["Primitive (indéfinie) :", f"  ∫ {expr} dx = {prim} + C",
-                       "", "Où C est une constante d'intégration.",
-                       f"\nRésultat : ∫{expr}dx = {prim} + C"]
+                       "", "C = constante d'intégration.",
+                       f"\n✅ Résultat : ∫{expr}dx = {prim} + C"]
             res = f"∫{expr}dx = {prim} + C"
         else:
             try:
@@ -517,7 +373,7 @@ class MoteurCalcul:
                            f"  ∫_{a}^{b} {expr} dx",
                            f"  Primitive F(x) = {prim}",
                            f"  = F({b}) - F({a}) = {val}",
-                           "", f"Résultat : {val}"]
+                           "", f"✅ Résultat : {val}"]
                 res = f"∫_{a}^{b} = {val}"
             except Exception as exc:
                 return f"Bornes invalides : {exc}"
@@ -531,7 +387,7 @@ class MoteurCalcul:
     def operation_matrice_avancee(self, entree: str) -> str:
         if not HAS_SYMPY:
             return "sympy requis."
-        nettoye = entree.replace("matrice", "").replace("matrix", "").strip()
+        nettoye = entree.replace("matrice","").replace("matrix","").strip()
         nettoye_sympy = nettoye.replace("[[", "Matrix([[").replace("]]", "]])")
         try:
             expr = sp.sympify(nettoye_sympy)
@@ -539,10 +395,10 @@ class MoteurCalcul:
             return f"Impossible d'interpréter : {exc}"
         lignes = [f"Opération : {nettoye}", ""]
         if isinstance(expr, sp.MatrixBase):
-            lignes.append(f"Résultat :\n{expr}")
+            lignes.append(f"✅ Résultat :\n{expr}")
             res = str(expr)
         else:
-            lignes.append(f"Résultat : {expr}")
+            lignes.append(f"✅ Résultat : {expr}")
             res = str(expr)
         texte = "\n".join(lignes)
         self._enregistrer(entree, texte, res)
@@ -555,8 +411,7 @@ class MoteurCalcul:
             partie_mat, action = entree.rsplit(".", 1)
             action = action.strip("() ").lower()
         else:
-            partie_mat = entree
-            action = ""
+            partie_mat = entree; action = ""
         if not partie_mat.lower().startswith("matrice"):
             return ("Syntaxe : matrice [[1,2],[3,4]].det()  |  .inv()  |  .rang()  |  .prop()  |  .trace()")
         corps = partie_mat[len("matrice"):].strip()
@@ -565,24 +420,24 @@ class MoteurCalcul:
         except Exception as exc:
             return f"Matrice invalide : {exc}"
         lignes = [f"Matrice :\n{mat}", ""]
-        if action in {"det", "déterminant", ""}:
+        if action in {"det","déterminant",""}:
             lignes.append(f"Déterminant : {mat.det()}")
             res = f"det = {mat.det()}"
-        elif action in {"inv", "inverse"}:
+        elif action in {"inv","inverse"}:
             if mat.det() == 0:
                 return "Matrice non inversible (déterminant nul)."
             lignes.append(f"Inverse :\n{mat.inv()}")
             res = f"inv = {mat.inv()}"
-        elif action in {"rang", "rank"}:
+        elif action in {"rang","rank"}:
             lignes.append(f"Rang : {mat.rank()}")
             res = f"rang = {mat.rank()}"
-        elif action in {"prop", "propres", "eigen"}:
+        elif action in {"prop","propres","eigen"}:
             vals = mat.eigenvals()
             lignes.append("Valeurs propres :")
             for v, mult in vals.items():
                 lignes.append(f"  λ = {v} (mult. {mult})")
             res = f"eigenvals = {vals}"
-        elif action in {"trace", "tr"}:
+        elif action in {"trace","tr"}:
             lignes.append(f"Trace : {mat.trace()}")
             res = f"trace = {mat.trace()}"
         else:
@@ -602,23 +457,21 @@ class MoteurCalcul:
         n = len(x)
         moyenne = sum(x) / n
         trie = sorted(x)
-        mediane = trie[n // 2] if n % 2 else (trie[n // 2 - 1] + trie[n // 2]) / 2
-        variance = sum((v - moyenne) ** 2 for v in x) / n
+        mediane = trie[n//2] if n % 2 else (trie[n//2-1] + trie[n//2]) / 2
+        variance = sum((v - moyenne)**2 for v in x) / n
         ecart_type = math.sqrt(variance)
         mini, maxi = min(x), max(x)
         lignes = [
-            f"Série statistique : {x}",
-            f"Effectif n = {n}",
+            f"Série : {x}", f"Effectif n = {n}", "",
+            f"Moyenne     = {self._fmt(moyenne)}",
+            f"Médiane     = {self._fmt(mediane)}",
+            f"Variance    = {self._fmt(variance)}",
+            f"Écart-type  = {self._fmt(ecart_type)}",
+            f"Minimum     = {self._fmt(mini)}",
+            f"Maximum     = {self._fmt(maxi)}",
+            f"Étendue     = {self._fmt(maxi - mini)}",
             "",
-            f"Moyenne      = {self._fmt(moyenne)}",
-            f"Médiane      = {self._fmt(mediane)}",
-            f"Variance     = {self._fmt(variance)}",
-            f"Écart-type   = {self._fmt(ecart_type)}",
-            f"Minimum      = {self._fmt(mini)}",
-            f"Maximum      = {self._fmt(maxi)}",
-            f"Étendue      = {self._fmt(maxi - mini)}",
-            "",
-            f"Résultat : moy={self._fmt(moyenne)}, méd={self._fmt(mediane)}, σ={self._fmt(ecart_type)}",
+            f"✅ Résultat : moy={self._fmt(moyenne)}, méd={self._fmt(mediane)}, σ={self._fmt(ecart_type)}",
         ]
         texte = "\n".join(lignes)
         self._enregistrer(entree, texte, f"moy={moyenne}, sigma={ecart_type}")
@@ -628,29 +481,26 @@ class MoteurCalcul:
         couples = re.findall(r"\(?\s*([\-\d\.]+)\s*[,;]\s*([\-\d\.]+)\s*\)?", entree)
         if len(couples) < 2:
             return "Syntaxe : regression 1,2 ; 3,4 ; 5,6"
-        X = [float(a) for a, _ in couples]
-        Y = [float(b) for _, b in couples]
+        X = [float(a) for a,_ in couples]; Y = [float(b) for _,b in couples]
         n = len(X)
-        mx, my = sum(X) / n, sum(Y) / n
-        num = sum((X[i] - mx) * (Y[i] - my) for i in range(n))
-        den = sum((X[i] - mx) ** 2 for i in range(n))
+        mx, my = sum(X)/n, sum(Y)/n
+        num = sum((X[i]-mx)*(Y[i]-my) for i in range(n))
+        den = sum((X[i]-mx)**2 for i in range(n))
         if abs(den) < 1e-12:
             return "Les x sont identiques : régression impossible."
-        a = num / den
-        b = my - a * mx
+        a = num/den; b = my - a*mx
         r_num = num
-        r_den = math.sqrt(den * sum((Y[i] - my) ** 2 for i in range(n)))
-        r = r_num / r_den if abs(r_den) > 1e-12 else 0
+        r_den = math.sqrt(den * sum((Y[i]-my)**2 for i in range(n)))
+        r = r_num/r_den if abs(r_den) > 1e-12 else 0
         lignes = [
             "Régression linéaire : y = ax + b",
-            f"Points : {list(zip(X, Y))}",
-            "",
+            f"Points : {list(zip(X,Y))}", "",
             f"a (pente) = {self._fmt(a)}",
             f"b (ordonnée à l'origine) = {self._fmt(b)}",
-            f"Coefficient de corrélation r = {self._fmt(r)}",
-            f"R² = {self._fmt(r * r)}",
+            f"r (corrélation) = {self._fmt(r)}",
+            f"R² = {self._fmt(r*r)}",
             "",
-            f"Résultat : y = {self._fmt(a)}x + {self._fmt(b)}",
+            f"✅ Résultat : y = {self._fmt(a)}x + {self._fmt(b)}",
         ]
         texte = "\n".join(lignes)
         self._enregistrer(entree, texte, f"y={a}x+{b}, r={r}")
@@ -666,8 +516,8 @@ class MoteurCalcul:
         prob = math.comb(n, k) * (p ** k) * ((1 - p) ** (n - k))
         lignes = [f"Loi binomiale B({n}, {p})",
                   f"P(X = {k}) = C({n},{k}) × {p}^{k} × (1-{p})^({n}-{k})",
-                  f"= {math.comb(n, k)} × {self._fmt(p ** k)} × {self._fmt((1 - p) ** (n - k))}",
-                  f"\nRésultat : P(X={k}) = {self._fmt(prob)}"]
+                  f"= {math.comb(n,k)} × {self._fmt(p**k)} × {self._fmt((1-p)**(n-k))}",
+                  f"\n✅ Résultat : P(X={k}) = {self._fmt(prob)}"]
         texte = "\n".join(lignes)
         self._enregistrer(entree, texte, f"P={prob}")
         return texte
@@ -679,14 +529,13 @@ class MoteurCalcul:
         x, mu, sigma = float(nums[0]), float(nums[1]), float(nums[2])
         if sigma <= 0:
             return "σ doit être > 0."
-        dens = (1 / (sigma * math.sqrt(2 * math.pi))) * math.exp(-0.5 * ((x - mu) / sigma) ** 2)
-        z = (x - mu) / sigma
+        dens = (1/(sigma*math.sqrt(2*math.pi))) * math.exp(-0.5*((x-mu)/sigma)**2)
+        z = (x-mu)/sigma
         lignes = [f"Loi normale N({mu}, {sigma}²)",
                   f"x = {x},  μ = {mu},  σ = {sigma}",
                   f"z = (x - μ) / σ = {self._fmt(z)}",
-                  f"f(x) = 1/(σ√2π) × exp(-½((x-μ)/σ)²)",
-                  f"  = {self._fmt(dens)}",
-                  f"\nRésultat : f({x}) = {self._fmt(dens)}"]
+                  f"f(x) = 1/(σ√2π) × exp(-½((x-μ)/σ)²) = {self._fmt(dens)}",
+                  f"\n✅ Résultat : f({x}) = {self._fmt(dens)}"]
         texte = "\n".join(lignes)
         self._enregistrer(entree, texte, f"f={dens}")
         return texte
@@ -706,12 +555,11 @@ class MoteurCalcul:
         g = self.CONSTANTES["g"]
         lignes = ["CINÉMATIQUE", ""]
         if typ == "mru" and len(vals) == 3:
-            x0, v, t = vals
-            x = x0 + v * t
+            x0, v, t = vals; x = x0 + v * t
             lignes += [f"Mouvement rectiligne uniforme (MRU)",
                        f"x₀ = {x0} m,  v = {v} m/s,  t = {t} s",
                        f"x(t) = x₀ + v·t = {x0} + {v}×{t} = {self._fmt(x)} m",
-                       f"\nRésultat : x = {self._fmt(x)} m"]
+                       f"\n✅ Résultat : x = {self._fmt(x)} m"]
         elif typ == "mrua" and len(vals) == 4:
             x0, v0, a, t = vals
             x = x0 + v0 * t + 0.5 * a * t ** 2
@@ -720,28 +568,23 @@ class MoteurCalcul:
                        f"x₀ = {x0} m,  v₀ = {v0} m/s,  a = {a} m/s²,  t = {t} s",
                        f"x(t) = x₀ + v₀t + ½at² = {self._fmt(x)} m",
                        f"v(t) = v₀ + at = {self._fmt(v)} m/s",
-                       f"\nRésultat : x = {self._fmt(x)} m,  v = {self._fmt(v)} m/s"]
+                       f"\n✅ Résultat : x = {self._fmt(x)} m,  v = {self._fmt(v)} m/s"]
         elif typ == "proj" and len(vals) == 3:
             v0, angle_deg, t = vals
             angle = math.radians(angle_deg)
-            vx = v0 * math.cos(angle)
-            vy = v0 * math.sin(angle)
-            x = vx * t
-            y = vy * t - 0.5 * g * t ** 2
+            vx = v0 * math.cos(angle); vy = v0 * math.sin(angle)
+            x = vx * t; y = vy * t - 0.5 * g * t ** 2
             lignes += [f"Tir balistique (projectile)",
                        f"v₀ = {v0} m/s,  angle = {angle_deg}°,  t = {t} s",
-                       f"vₓ = v₀·cos(θ) = {self._fmt(vx)} m/s",
-                       f"vᵧ = v₀·sin(θ) = {self._fmt(vy)} m/s",
-                       f"x(t) = vₓ·t = {self._fmt(x)} m",
-                       f"y(t) = vᵧ·t - ½gt² = {self._fmt(y)} m",
-                       f"\nRésultat : x = {self._fmt(x)} m,  y = {self._fmt(y)} m"]
+                       f"vₓ = {self._fmt(vx)} m/s,  vᵧ = {self._fmt(vy)} m/s",
+                       f"x(t) = {self._fmt(x)} m,  y(t) = {self._fmt(y)} m",
+                       f"\n✅ Résultat : x = {self._fmt(x)} m,  y = {self._fmt(y)} m"]
         elif typ == "pendule" and len(vals) == 1:
-            L = vals[0]
-            T = 2 * math.pi * math.sqrt(L / g)
+            L = vals[0]; T = 2 * math.pi * math.sqrt(L / g)
             lignes += [f"Pendule simple",
                        f"L = {L} m,  g = {g} m/s²",
                        f"T = 2π√(L/g) = {self._fmt(T)} s",
-                       f"\nRésultat : période T = {self._fmt(T)} s"]
+                       f"\n✅ Résultat : T = {self._fmt(T)} s"]
         else:
             return "Type ou paramètres invalides."
         texte = "\n".join(lignes)
@@ -762,35 +605,35 @@ class MoteurCalcul:
         if typ == "poids" and len(vals) == 1:
             m = vals[0]; P = m * g
             lignes += [f"Poids : P = m·g = {m} × {g} = {self._fmt(P)} N",
-                       f"\nRésultat : P = {self._fmt(P)} N"]
+                       f"\n✅ Résultat : P = {self._fmt(P)} N"]
         elif typ == "force" and len(vals) == 2:
             m, a = vals; F = m * a
-            lignes += [f"Force (2ème loi de Newton) : F = m·a = {m} × {a} = {self._fmt(F)} N",
-                       f"\nRésultat : F = {self._fmt(F)} N"]
+            lignes += [f"Force (2ème loi Newton) : F = m·a = {m} × {a} = {self._fmt(F)} N",
+                       f"\n✅ Résultat : F = {self._fmt(F)} N"]
         elif typ == "ec" and len(vals) == 2:
             m, v = vals; Ec = 0.5 * m * v ** 2
             lignes += [f"Énergie cinétique : Ec = ½mv² = 0.5 × {m} × {v}² = {self._fmt(Ec)} J",
-                       f"\nRésultat : Ec = {self._fmt(Ec)} J"]
+                       f"\n✅ Résultat : Ec = {self._fmt(Ec)} J"]
         elif typ == "ep" and len(vals) == 2:
             m, h = vals; Ep = m * g * h
-            lignes += [f"Énergie potentielle de pesanteur : Ep = m·g·h = {m} × {g} × {h} = {self._fmt(Ep)} J",
-                       f"\nRésultat : Ep = {self._fmt(Ep)} J"]
+            lignes += [f"Énergie potentielle : Ep = m·g·h = {m} × {g} × {h} = {self._fmt(Ep)} J",
+                       f"\n✅ Résultat : Ep = {self._fmt(Ep)} J"]
         elif typ == "travail" and len(vals) == 2:
             F, d = vals; W = F * d
             lignes += [f"Travail : W = F·d = {F} × {d} = {self._fmt(W)} J",
-                       f"\nRésultat : W = {self._fmt(W)} J"]
+                       f"\n✅ Résultat : W = {self._fmt(W)} J"]
         elif typ == "puissance" and len(vals) == 2:
             W, t = vals; P = W / t if t != 0 else float('inf')
             lignes += [f"Puissance : P = W/t = {W} / {t} = {self._fmt(P)} W",
-                       f"\nRésultat : P = {self._fmt(P)} W"]
+                       f"\n✅ Résultat : P = {self._fmt(P)} W"]
         elif typ == "impulsion" and len(vals) == 2:
             F, t = vals; J = F * t
             lignes += [f"Impulsion : J = F·Δt = {F} × {t} = {self._fmt(J)} N·s",
-                       f"\nRésultat : J = {self._fmt(J)} N·s"]
+                       f"\n✅ Résultat : J = {self._fmt(J)} N·s"]
         elif typ == "elastique" and len(vals) == 2:
             k, x = vals; Ep = 0.5 * k * x ** 2
             lignes += [f"Énergie élastique : Ep = ½kx² = 0.5 × {k} × {x}² = {self._fmt(Ep)} J",
-                       f"\nRésultat : Ep = {self._fmt(Ep)} J"]
+                       f"\n✅ Résultat : Ep = {self._fmt(Ep)} J"]
         else:
             return "Type ou paramètres invalides."
         texte = "\n".join(lignes)
@@ -800,28 +643,24 @@ class MoteurCalcul:
     def physique_quantique(self, entree: str) -> str:
         tokens = entree.split()
         if len(tokens) < 2:
-            return ("Syntaxe : quant boite n m L  |  harmonique n m omega  |  hydrogene n  |  heisenberg dx dp")
+            return "Syntaxe : quant boite n m L  |  harmonique n m omega  |  hydrogene n  |  heisenberg dx dp"
         typ = tokens[1].lower()
         try:
             vals = [float(v) for v in tokens[2:]]
         except ValueError:
             return "Paramètres numériques attendus."
-        h = self.CONSTANTES["h"]
-        hbar = self.CONSTANTES["hbar"]
-        me = self.CONSTANTES["me"]
-        e = self.CONSTANTES["e"]
+        h = self.CONSTANTES["h"]; hbar = self.CONSTANTES["hbar"]
+        me = self.CONSTANTES["me"]; e = self.CONSTANTES["e"]
         lignes = ["PHYSIQUE QUANTIQUE", ""]
         if typ == "boite" and len(vals) == 3:
             n, m, L = int(vals[0]), vals[1], vals[2]
             if n < 1 or m <= 0 or L <= 0:
                 return "n≥1, m>0, L>0."
-            En = (n ** 2 * h ** 2) / (8 * m * L ** 2)
+            En = (n**2 * h**2) / (8 * m * L**2)
             lignes += [f"Particule dans une boîte 1D",
                        f"n = {n},  m = {m} kg,  L = {L} m",
-                       f"Eₙ = n²h² / (8mL²)",
-                       f"  = {self._fmt(n*n)} × {self._fmt(h*h)} / (8 × {m} × {self._fmt(L*L)})",
-                       f"  = {self._fmt(En)} J = {self._fmt(En/e)} eV",
-                       f"\nRésultat : E_{n} = {self._fmt(En)} J"]
+                       f"Eₙ = n²h² / (8mL²) = {self._fmt(En)} J = {self._fmt(En/e)} eV",
+                       f"\n✅ Résultat : E_{n} = {self._fmt(En)} J"]
         elif typ == "harmonique" and len(vals) == 3:
             n, m, omega = int(vals[0]), vals[1], vals[2]
             if n < 0 or m <= 0 or omega <= 0:
@@ -829,30 +668,27 @@ class MoteurCalcul:
             En = hbar * omega * (n + 0.5)
             lignes += [f"Oscillateur harmonique quantique",
                        f"n = {n},  m = {m} kg,  ω = {omega} rad/s",
-                       f"Eₙ = ħω(n + ½)",
-                       f"  = {self._fmt(En)} J = {self._fmt(En/e)} eV",
-                       f"\nRésultat : E_{n} = {self._fmt(En)} J"]
+                       f"Eₙ = ħω(n + ½) = {self._fmt(En)} J = {self._fmt(En/e)} eV",
+                       f"\n✅ Résultat : E_{n} = {self._fmt(En)} J"]
         elif typ == "hydrogene" and len(vals) == 1:
             n = int(vals[0])
             if n < 1:
                 return "n ≥ 1."
-            En = -13.6 / (n ** 2)
-            lignes += [f"Atome d'hydrogène (modèle de Bohr)",
+            En = -13.6 / (n**2)
+            lignes += [f"Atome d'hydrogène (Bohr)",
                        f"n = {n}",
-                       f"Eₙ = -13,6 / n² eV = -13,6 / {n*n} = {self._fmt(En)} eV",
-                       f"  = {self._fmt(En * e)} J",
-                       f"\nRésultat : E_{n} = {self._fmt(En)} eV"]
+                       f"Eₙ = -13,6 / n² = -13,6 / {n*n} = {self._fmt(En)} eV = {self._fmt(En*e)} J",
+                       f"\n✅ Résultat : E_{n} = {self._fmt(En)} eV"]
         elif typ == "heisenberg" and len(vals) == 2:
             dx, dp = vals
             if dx <= 0 or dp <= 0:
-                return "Δx et Δp doivent être > 0."
+                return "Δx et Δp > 0."
             produit = dx * dp
             lignes += [f"Principe d'incertitude de Heisenberg",
                        f"Δx = {dx} m,  Δp = {dp} kg·m/s",
-                       f"Δx·Δp = {self._fmt(produit)}",
-                       f"ħ/2 = {self._fmt(hbar / 2)}",
-                       f"Vérification : Δx·Δp ≥ ħ/2 ? {'Oui' if produit >= hbar/2 - 1e-30 else 'Non'}",
-                       f"\nRésultat : Δx·Δp = {self._fmt(produit)} ≥ {self._fmt(hbar/2)}"]
+                       f"Δx·Δp = {self._fmt(produit)},  ħ/2 = {self._fmt(hbar/2)}",
+                       f"Vérification : {'✅ Respecté' if produit >= hbar/2 - 1e-30 else '❌ Non respecté'}",
+                       f"\n✅ Résultat : Δx·Δp = {self._fmt(produit)} ≥ {self._fmt(hbar/2)}"]
         else:
             return "Type ou paramètres invalides."
         texte = "\n".join(lignes)
@@ -870,58 +706,89 @@ class MoteurCalcul:
             return "Paramètres numériques attendus."
         lignes = ["ONDES / ÉNERGIE", ""]
         if typ == "vitesse" and len(vals) == 2:
-            f, lam = vals
-            v = f * lam
+            f, lam = vals; v = f * lam
             lignes += [f"Vitesse d'onde : v = f·λ = {f} × {lam} = {self._fmt(v)} m/s",
-                       f"\nRésultat : v = {self._fmt(v)} m/s"]
+                       f"\n✅ Résultat : v = {self._fmt(v)} m/s"]
         elif typ == "doppler" and len(vals) == 3:
-            f0, vs, v = vals
-            fobs = f0 * (v / (v + vs))
-            lignes += [f"Effet Doppler (source s'éloignant)",
-                       f"f' = f₀ · v / (v + vₛ) = {f0} × {v} / ({v} + {vs}) = {self._fmt(fobs)} Hz",
-                       f"\nRésultat : f' = {self._fmt(fobs)} Hz"]
+            f0, vs, v = vals; fobs = f0 * (v / (v + vs))
+            lignes += [f"Effet Doppler : f' = f₀ · v / (v + vₛ)",
+                       f"f' = {f0} × {v} / ({v} + {vs}) = {self._fmt(fobs)} Hz",
+                       f"\n✅ Résultat : f' = {self._fmt(fobs)} Hz"]
         elif typ == "interference" and len(vals) == 3:
-            d, lam, L = vals
-            y = lam * L / d
-            lignes += [f"Fringes d'interférence (double fente)",
-                       f"Δy = λL/d = {lam} × {L} / {d} = {self._fmt(y)} m",
-                       f"\nRésultat : écart entre franges = {self._fmt(y)} m"]
+            d, lam, L = vals; y = lam * L / d
+            lignes += [f"Interférence (double fente) : Δy = λL/d",
+                       f"Δy = {lam} × {L} / {d} = {self._fmt(y)} m",
+                       f"\n✅ Résultat : écart = {self._fmt(y)} m"]
         elif typ == "rendement" and len(vals) == 2:
-            Eout, Ein = vals
-            rend = (Eout / Ein) * 100 if Ein != 0 else 0
-            lignes += [f"Rendement : η = (E_out / E_in) × 100 = ({Eout}/{Ein}) × 100 = {self._fmt(rend)} %",
-                       f"\nRésultat : η = {self._fmt(rend)} %"]
+            Eout, Ein = vals; rend = (Eout / Ein) * 100 if Ein != 0 else 0
+            lignes += [f"Rendement : η = (E_out/E_in) × 100 = ({Eout}/{Ein}) × 100 = {self._fmt(rend)} %",
+                       f"\n✅ Résultat : η = {self._fmt(rend)} %"]
         elif typ == "thermique" and len(vals) == 3:
-            m, c, dt = vals
-            Q = m * c * dt
+            m, c, dt = vals; Q = m * c * dt
             lignes += [f"Énergie thermique : Q = m·c·ΔT = {m} × {c} × {dt} = {self._fmt(Q)} J",
-                       f"\nRésultat : Q = {self._fmt(Q)} J"]
+                       f"\n✅ Résultat : Q = {self._fmt(Q)} J"]
         elif typ == "electrique" and len(vals) == 3:
-            U, I, t = vals
-            E = U * I * t
-            P = U * I
+            U, I, t = vals; E = U * I * t; P = U * I
             lignes += [f"Énergie électrique : E = U·I·t = {U} × {I} × {t} = {self._fmt(E)} J",
                        f"Puissance : P = U·I = {self._fmt(P)} W",
-                       f"\nRésultat : E = {self._fmt(E)} J,  P = {self._fmt(P)} W"]
+                       f"\n✅ Résultat : E = {self._fmt(E)} J,  P = {self._fmt(P)} W"]
         elif typ == "resistance" and len(vals) == 3:
-            R, I, t = vals
-            E = R * I ** 2 * t
+            R, I, t = vals; E = R * I**2 * t
             lignes += [f"Effet Joule : E = R·I²·t = {R} × {I}² × {t} = {self._fmt(E)} J",
-                       f"\nRésultat : E = {self._fmt(E)} J"]
+                       f"\n✅ Résultat : E = {self._fmt(E)} J"]
         else:
             return "Type ou paramètres invalides."
         texte = "\n".join(lignes)
         self._enregistrer(entree, texte, lignes[-1] if lignes else "")
         return texte
 
-    def _extraire_entre_parentheses(self, entree: str, mots_cles: set) -> Optional[str]:
+    # ------------------------------------------------------------------
+    # Conversion d'unités
+    # ------------------------------------------------------------------
+    def convertir_unites(self, entree: str) -> str:
+        m = re.search(r"convertir\s+([\d\.]+)\s*(\w+)\s+en\s*(\w+)", entree, re.IGNORECASE)
+        if not m:
+            return "Syntaxe : convertir 100 cm en m"
+        valeur = float(m.group(1)); src = m.group(2).lower(); dst = m.group(3).lower()
+        toutes: Dict[str, Tuple[str, float]] = {}
+        toutes.update({k:("longueur",v) for k,v in self.UNITES_LONGUEUR.items()})
+        toutes.update({k:("masse",v) for k,v in self.UNITES_MASSE.items()})
+        toutes.update({k:("temps",v) for k,v in self.UNITES_TEMPS.items()})
+        if src not in toutes or dst not in toutes:
+            return "Unité non reconnue."
+        ts, fs = toutes[src]; td, fd = toutes[dst]
+        if ts != td:
+            return f"Impossible {src} ({ts}) → {dst} ({td})."
+        resultat = valeur * fs / fd
+        lignes = [f"Conversion ({ts}) :", f"  {valeur} {src} → ? {dst}", "",
+                  f"= {valeur} × {fs} / {fd} = {self._fmt(resultat)}",
+                  f"\n✅ Résultat : {valeur} {src} = {self._fmt(resultat)} {dst}"]
+        texte = "\n".join(lignes)
+        self._enregistrer(entree, texte, f"{valeur} {src} = {resultat} {dst}")
+        return texte
+
+    def constante_physique(self, entree: str) -> str:
+        m = re.search(r"constante\s+(\w+)", entree, re.IGNORECASE)
+        if not m:
+            noms = ", ".join(sorted(self.CONSTANTES.keys()))
+            return f"Constantes : {noms}\nSyntaxe : constante <nom>"
+        nom = m.group(1).lower()
+        if nom not in self.CONSTANTES:
+            return f"Constante '{nom}' inconnue."
+        valeur = self.CONSTANTES[nom]
+        lignes = [f"Constante : {nom}", f"  Valeur : {valeur}",
+                  f"\n✅ Résultat : {nom} = {self._fmt(valeur)}"]
+        texte = "\n".join(lignes)
+        self._enregistrer(entree, texte, f"{nom} = {valeur}")
+        return texte
+
+    def _extraire(self, entree: str, mots_cles: set) -> Optional[str]:
         basse = entree.lower()
         start = None
         for mc in mots_cles:
             idx = basse.find(mc.lower())
             if idx != -1:
-                start = idx + len(mc)
-                break
+                start = idx + len(mc); break
         if start is None:
             return None
         reste = entree[start:].strip()
@@ -939,15 +806,15 @@ class MoteurCalcul:
 
 
 # ===========================================================================
-# APPLICATION DESKTOP MODERNE
+# INTERFACE MODERNE (enfants + adultes, simple et avancé)
 # ===========================================================================
 class MathCalcApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("MathCalc - Calculatrice Scientifique Avancée")
-        self.root.geometry("1200x800")
+        self.root.title("MathCalc - Calculatrice Scientifique")
+        self.root.geometry("1250x820")
         self.root.minsize(1000, 700)
-        self.root.configure(bg=COLORS["bg"])
+        self.root.configure(bg=C["bg"])
 
         self.moteur = MoteurCalcul()
         self._setup_styles()
@@ -960,144 +827,199 @@ class MathCalcApp:
             style.theme_use("clam")
         except Exception:
             pass
-        style.configure("TNotebook", background=COLORS["bg"], borderwidth=0)
+        style.configure("TNotebook", background=C["bg"], borderwidth=0)
         style.configure("TNotebook.Tab",
-                        background=COLORS["surface"],
-                        foreground=COLORS["text_secondary"],
-                        padding=[20, 10],
-                        font=("Segoe UI", 10, "bold"))
+                        background=C["surface"], foreground=C["text_m"],
+                        padding=[20, 10], font=("Segoe UI", 10, "bold"))
         style.map("TNotebook.Tab",
-                  background=[("selected", COLORS["primary"])],
+                  background=[("selected", C["primary"])],
                   foreground=[("selected", "#ffffff")])
 
-    # ------------------------------------------------------------------
-    # Construction interface
-    # ------------------------------------------------------------------
     def _construire_interface(self):
-        # Barre de titre personnalisée
-        header = tk.Frame(self.root, bg=COLORS["primary"], height=70)
-        header.pack(fill=tk.X)
-        header.pack_propagate(False)
+        # En-tête
+        header = tk.Frame(self.root, bg=C["primary"], height=72)
+        header.pack(fill=tk.X); header.pack_propagate(False)
+        tk.Label(header, text="🧮 MathCalc", font=("Segoe UI", 22, "bold"),
+                 bg=C["primary"], fg="#ffffff").pack(side=tk.LEFT, padx=20, pady=12)
+        tk.Label(header, text="Calculatrice Scientifique • Mathématiques • Physique • Statistiques",
+                 font=("Segoe UI", 10), bg=C["primary"], fg="#c7d2fe").pack(side=tk.LEFT, padx=(0,20), pady=12)
 
-        lbl_title = tk.Label(header, text="🧮 MathCalc",
-                             font=("Segoe UI", 20, "bold"),
-                             bg=COLORS["primary"], fg="#ffffff")
-        lbl_title.pack(side=tk.LEFT, padx=20, pady=15)
-
-        lbl_sub = tk.Label(header, text="Calculatrice Scientifique Avancée",
-                           font=("Segoe UI", 11),
-                           bg=COLORS["primary"], fg="#c7c7ff")
-        lbl_sub.pack(side=tk.LEFT, padx=(0, 20), pady=15)
-
-        # Notebook
         self.notebook = ttk.Notebook(self.root)
-        self.notebook.pack(fill=tk.BOTH, expand=True, padx=12, pady=12)
+        self.notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
         self._onglet_accueil()
+        self._onglet_calcul_simple()
         self._onglet_calculatrice()
         self._onglet_graphique()
         self._onglet_statistiques()
         self._onglet_maths_avancees()
         self._onglet_physique()
+        self._onglet_outils()
         self._onglet_historique()
 
-        # Barre de statut
-        self.status = tk.Label(self.root, text="Prêt",
-                               bg=COLORS["surface"], fg=COLORS["text_secondary"],
+        self.status = tk.Label(self.root, text="Prêt", bg=C["surface"], fg=C["text_m"],
                                anchor=tk.W, font=("Segoe UI", 9), padx=10, pady=4)
         self.status.pack(fill=tk.X, side=tk.BOTTOM)
 
-    # ------------------------------------------------------------------
-    # Onglet Accueil
-    # ------------------------------------------------------------------
+    # ---------- Accueil ----------
     def _onglet_accueil(self):
-        frame = tk.Frame(self.notebook, bg=COLORS["bg"])
+        frame = tk.Frame(self.notebook, bg=C["bg"])
         self.notebook.add(frame, text="🏠  Accueil")
-
-        # Carte de bienvenue
-        card = tk.Frame(frame, bg=COLORS["card"], bd=0, relief=tk.FLAT)
+        card = tk.Frame(frame, bg=C["surface"], bd=0, relief=tk.FLAT)
         card.pack(fill=tk.BOTH, expand=True, padx=30, pady=30)
-
-        txt = ("Bienvenue sur MathCalc !\n\n"
-               "Une calculatrice scientifique moderne et complète qui résout "
-               "vos problèmes et vous explique chaque étape en français.\n\n")
-        lbl = tk.Label(card, text=txt, font=("Segoe UI", 13, "bold"),
-                       bg=COLORS["card"], fg=COLORS["text"], justify=tk.LEFT)
-        lbl.pack(anchor=tk.W, padx=25, pady=(25, 10))
-
+        tk.Label(card, text="Bienvenue sur MathCalc !",
+                 font=("Segoe UI", 16, "bold"), bg=C["surface"], fg=C["text"]).pack(anchor=tk.W, padx=25, pady=(25,5))
+        tk.Label(card, text="Une calculatrice complète, rapide et facile d'utilisation pour tous les âges.",
+                 font=("Segoe UI", 11), bg=C["surface"], fg=C["text_m"]).pack(anchor=tk.W, padx=25, pady=(0,15))
         features = [
-            ("🧮 Calculatrice", "Équations 1er/2nd degré, dérivées, intégrales"),
+            ("🧮 Calcul simple", "Addition, soustraction, multiplication, division avec boutons"),
+            ("🔬 Calculatrice", "Équations 1er/2nd degré, dérivées, intégrales"),
             ("📈 Graphiques", "Tracé de fonctions f(x) en 2D"),
             ("📊 Statistiques", "Moyenne, variance, régression, lois de probabilité"),
-            ("🔢 Maths Avancées", "Matrices n×n, systèmes à n-inconnues"),
+            ("🔢 Maths avancées", "Matrices n×n, systèmes à n-inconnues"),
             ("⚛️ Physique", "Cinématique, dynamique, quantique, ondes, énergie"),
+            ("🔧 Outils", "Conversion d'unités, constantes physiques"),
         ]
         for title, desc in features:
-            row = tk.Frame(card, bg=COLORS["card"])
-            row.pack(fill=tk.X, padx=25, pady=6)
+            row = tk.Frame(card, bg=C["surface"])
+            row.pack(fill=tk.X, padx=25, pady=5)
             tk.Label(row, text=title, font=("Segoe UI", 11, "bold"),
-                     bg=COLORS["card"], fg=COLORS["primary"], width=22, anchor=tk.W).pack(side=tk.LEFT)
+                     bg=C["surface"], fg=C["primary"], width=24, anchor=tk.W).pack(side=tk.LEFT)
             tk.Label(row, text=desc, font=("Segoe UI", 10),
-                     bg=COLORS["card"], fg=COLORS["text_secondary"], anchor=tk.W).pack(side=tk.LEFT)
+                     bg=C["surface"], fg=C["text_m"], anchor=tk.W).pack(side=tk.LEFT)
 
-    # ------------------------------------------------------------------
-    # Helper pour onglets
-    # ------------------------------------------------------------------
+    # ---------- Helper ----------
     def _creer_onglet(self, nom: str, icon: str = "") -> tk.Frame:
-        frame = tk.Frame(self.notebook, bg=COLORS["bg"])
+        frame = tk.Frame(self.notebook, bg=C["bg"])
         self.notebook.add(frame, text=f"{icon}  {nom}")
         return frame
 
     def _ajouter_saisie(self, parent, label: str, placeholder: str = "") -> ttk.Entry:
-        lab = tk.Label(parent, text=label, font=("Segoe UI", 10, "bold"),
-                       bg=COLORS["bg"], fg=COLORS["text"])
-        lab.pack(anchor=tk.W, padx=10, pady=(8, 2))
+        tk.Label(parent, text=label, font=("Segoe UI", 10, "bold"),
+                 bg=C["bg"], fg=C["text"]).pack(anchor=tk.W, padx=10, pady=(8,2))
         ent = ttk.Entry(parent, font=("Consolas", 11), width=80)
-        ent.pack(fill=tk.X, padx=10, pady=(0, 8))
+        ent.pack(fill=tk.X, padx=10, pady=(0,8))
         if placeholder:
             ent.insert(0, placeholder)
         return ent
 
     def _ajouter_resultat(self, parent) -> scrolledtext.ScrolledText:
-        lab = tk.Label(parent, text="Résultat détaillé",
-                       font=("Segoe UI", 10, "bold"),
-                       bg=COLORS["bg"], fg=COLORS["text"])
-        lab.pack(anchor=tk.W, padx=10, pady=(8, 2))
+        tk.Label(parent, text="Résultat détaillé", font=("Segoe UI", 10, "bold"),
+                 bg=C["bg"], fg=C["text"]).pack(anchor=tk.W, padx=10, pady=(8,2))
         txt = scrolledtext.ScrolledText(parent, wrap=tk.WORD, font=("Consolas", 11),
-                                        height=14, bg=COLORS["surface"],
-                                        relief=tk.FLAT, bd=1, highlightbackground=COLORS["border"],
-                                        highlightthickness=1)
-        txt.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
+                                        height=14, bg=C["surface"], relief=tk.FLAT, bd=1,
+                                        highlightbackground=C["border"], highlightthickness=1)
+        txt.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0,10))
         return txt
 
     def _ajouter_bouton(self, parent, text: str, command, icon: str = "",
-                        bg: str = COLORS["primary"], width: int = 160) -> ModernButton:
-        btn = ModernButton(parent, text=text, command=command,
-                           bg=bg, width=width, icon=icon)
-        btn.pack(pady=8)
+                        bg: str = C["primary"], width: int = 170) -> tk.Canvas:
+        btn = tk.Canvas(parent, width=width, height=42, highlightthickness=0, bd=0, bg=C["bg"])
+        def draw(hover=False):
+            btn.delete("all")
+            col = C["primary_d"] if (hover and bg==C["primary"]) else bg
+            r = 12
+            x0,y0,x1,y1 = 2,2,width-2,40
+            btn.create_round_rect = lambda *a, **k: btn.create_polygon(*a, smooth=True, **k)
+            pts = [x0+r,y0, x1-r,y0, x1,y0, x1,y0+r, x1,y1-r, x1,y1, x1-r,y1, x0+r,y1, x0,y1, x0,y1-r, x0,y0+r, x0,y0]
+            btn.create_polygon(pts, smooth=True, fill=col, outline="")
+            lbl = f"{icon}  {text}" if icon else text
+            btn.create_text(width//2, 21, text=lbl, fill="#ffffff",
+                            font=("Segoe UI", 10, "bold"))
+        draw()
+        btn.bind("<Enter>", lambda e: (draw(True), btn.config(cursor="hand2")))
+        btn.bind("<Leave>", lambda e: draw(False))
+        btn.bind("<Button-1>", lambda e: draw(True))
+        btn.bind("<ButtonRelease-1>", lambda e: (draw(False), command() if command else None))
+        btn.pack(pady=7)
         return btn
 
-    # ------------------------------------------------------------------
-    # Onglet Calculatrice
-    # ------------------------------------------------------------------
+    def _remplir(self, widget: ttk.Entry, valeur: str):
+        widget.delete(0, tk.END); widget.insert(0, valeur)
+
+    # ---------- Calcul simple (boutons cliquables - enfants) ----------
+    def _onglet_calcul_simple(self):
+        frame = self._creer_onglet("Calcul Simple", "🧮")
+
+        # Écran
+        tk.Label(frame, text="Résultat :", font=("Segoe UI", 11, "bold"),
+                 bg=C["bg"], fg=C["text"]).pack(anchor=tk.W, padx=10, pady=(10,2))
+        self.ecran_simple = tk.Entry(frame, font=("Consolas", 20), justify=tk.RIGHT,
+                                     bg=C["surface"], relief=tk.FLAT, bd=1,
+                                     highlightbackground=C["border"], highlightthickness=2)
+        self.ecran_simple.pack(fill=tk.X, padx=10, pady=(0,10))
+        self.ecran_simple.insert(0, "0")
+
+        # Clavier
+        kb = tk.Frame(frame, bg=C["bg"]); kb.pack(padx=10, pady=10)
+        boutons = [
+            ["7","8","9","÷"],
+            ["4","5","6","×"],
+            ["1","2","3","-"],
+            ["0",".","=","+"],
+            ["C","⌫","²","√"],
+        ]
+        colors = {"÷":C["secondary"],"×":C["secondary"],"-":C["secondary"],"+":C["secondary"],
+                  "=":C["accent"],"C":C["danger"],"⌫":C["warn"],"²":C["warn"],"√":C["warn"]}
+        for ligne in boutons:
+            lr = tk.Frame(kb, bg=C["bg"]); lr.pack(pady=3)
+            for b in ligne:
+                col = colors.get(b, C["surface"])
+                fg = "#ffffff" if b in colors else C["text"]
+                bt = tk.Button(lr, text=b, font=("Segoe UI", 14, "bold"), width=5, height=2,
+                               bg=col, fg=fg, relief=tk.FLAT, cursor="hand2",
+                               command=lambda val=b: self._clic_simple(val))
+                bt.pack(side=tk.LEFT, padx=4)
+
+        self.resultat_simple = self._ajouter_resultat(frame)
+
+    def _clic_simple(self, val: str):
+        actuel = self.ecran_simple.get()
+        if val == "C":
+            self.ecran_simple.delete(0, tk.END); self.ecran_simple.insert(0, "0")
+        elif val == "⌫":
+            self.ecran_simple.delete(0, tk.END); self.ecran_simple.insert(0, actuel[:-1] or "0")
+        elif val == "=":
+            try:
+                expr = actuel.replace("×","*").replace("÷","/")
+                r = eval(expr, {"__builtins__":{}}, {"__builtins__":{}})
+                self.ecran_simple.delete(0, tk.END); self.ecran_simple.insert(0, str(r))
+                self.resultat_simple.delete("1.0", tk.END)
+                self.resultat_simple.insert(tk.END, f"{actuel} = {self.moteur._fmt(r)}")
+            except Exception as exc:
+                self.resultat_simple.delete("1.0", tk.END)
+                self.resultat_simple.insert(tk.END, f"Erreur : {exc}")
+        elif val == "²":
+            try:
+                r = float(actuel)**2
+                self.ecran_simple.delete(0, tk.END); self.ecran_simple.insert(0, str(r))
+            except Exception:
+                pass
+        elif val == "√":
+            try:
+                r = math.sqrt(float(actuel))
+                self.ecran_simple.delete(0, tk.END); self.ecran_simple.insert(0, str(r))
+            except Exception:
+                pass
+        else:
+            if actuel == "0":
+                self.ecran_simple.delete(0, tk.END)
+            self.ecran_simple.insert(tk.END, val)
+
+    # ---------- Calculatrice (texte) ----------
     def _onglet_calculatrice(self):
-        frame = self._creer_onglet("Calculatrice", "🧮")
+        frame = self._creer_onglet("Calculatrice", "🔬")
+        self.entree_calc = self._ajouter_saisie(frame, "Entrez votre calcul ou équation :",
+                                                "Ex: 2x + 5 = 15  ou  x^2 - 5x + 6 = 0")
+        self.entree_calc.bind("<Return>", lambda e: self.executer_calculatrice())
+        bf = tk.Frame(frame, bg=C["bg"]); bf.pack(fill=tk.X, padx=10, pady=6)
+        self._ajouter_bouton(bf, "Calculer", self.executer_calculatrice, "▶", width=150)
+        self._ajouter_bouton(bf, "Effacer", lambda: self.entree_calc.delete(0, tk.END), "🗑",
+                             bg=C["danger"], width=150)
 
-        ent = self._ajouter_saisie(frame, "Entrez votre calcul ou équation :",
-                                   "Ex: 2x + 5 = 15  ou  x^2 - 5x + 6 = 0")
-        self.entree_calc = ent
-        ent.bind("<Return>", lambda e: self.executer_calculatrice())
-
-        btn_frame = tk.Frame(frame, bg=COLORS["bg"])
-        btn_frame.pack(fill=tk.X, padx=10, pady=6)
-        self._ajouter_bouton(btn_frame, "Calculer", self.executer_calculatrice, "▶", width=140)
-        self._ajouter_bouton(btn_frame, "Effacer", lambda: ent.delete(0, tk.END),
-                             "🗑", bg=COLORS["danger"], width=140)
-
-        # Exemples rapides
-        ex_frame = tk.LabelFrame(frame, text="Exemples rapides", bg=COLORS["bg"],
-                                 fg=COLORS["text"], font=("Segoe UI", 10, "bold"))
-        ex_frame.pack(fill=tk.X, padx=10, pady=8)
+        ex = tk.LabelFrame(frame, text="Exemples rapides", bg=C["bg"],
+                           fg=C["text"], font=("Segoe UI", 10, "bold"))
+        ex.pack(fill=tk.X, padx=10, pady=8)
         exemples = [
             ("2x + 5 = 15", "2x + 5 = 15"),
             ("x² - 5x + 6 = 0", "x^2 - 5x + 6 = 0"),
@@ -1106,20 +1028,14 @@ class MathCalcApp:
             ("sin(30)", "sin(30)"),
             ("système", "systeme 2x + 3y = 8 ; x - y = 1"),
         ]
-        for label_txt, valeur in exemples:
-            b = tk.Button(ex_frame, text=f"{label_txt}\n{valeur}",
-                          command=lambda v=valeur: self.remplir_entree(ent, v),
-                          bg=COLORS["surface"], fg=COLORS["text"],
-                          font=("Segoe UI", 9), relief=tk.FLAT, bd=1,
-                          highlightbackground=COLORS["border"], highlightthickness=1,
-                          cursor="hand2", width=18, height=3, justify=tk.LEFT)
-            b.pack(side=tk.LEFT, padx=4, pady=4)
+        for lt, v in exemples:
+            bt = tk.Button(ex, text=f"{lt}\n{v}", command=lambda val=v: self._remplir(self.entree_calc, val),
+                           bg=C["surface"], fg=C["text"], font=("Segoe UI", 9),
+                           relief=tk.FLAT, bd=1, highlightbackground=C["border"],
+                           highlightthickness=1, cursor="hand2", width=16, height=3, justify=tk.LEFT)
+            bt.pack(side=tk.LEFT, padx=4, pady=4)
 
         self.resultat_calc = self._ajouter_resultat(frame)
-
-    def remplir_entree(self, widget: ttk.Entry, valeur: str):
-        widget.delete(0, tk.END)
-        widget.insert(0, valeur)
 
     def executer_calculatrice(self):
         entree = self.entree_calc.get().strip()
@@ -1128,10 +1044,14 @@ class MathCalcApp:
         try:
             if "=" in entree and not entree.lower().startswith("convertir"):
                 texte = self.moteur.resoudre_equation(entree)
-            elif any(m in entree.lower() for m in {"derivee", "dérivée", "deriver", "d/dx"}):
+            elif any(m in entree.lower() for m in {"derivee","dérivée","deriver","d/dx"}):
                 texte = self.moteur.calculer_derivee(entree)
-            elif any(m in entree.lower() for m in {"integrale", "intégrale", "∫"}):
+            elif any(m in entree.lower() for m in {"integrale","intégrale","∫"}):
                 texte = self.moteur.calculer_integrale(entree)
+            elif entree.lower().startswith("convertir"):
+                texte = self.moteur.convertir_unites(entree)
+            elif entree.lower().startswith("constante"):
+                texte = self.moteur.constante_physique(entree)
             else:
                 expr, val = self.moteur.evaluer_expression(entree)
                 texte = f"{expr} = {self.moteur._fmt(val) if val is not None else val}"
@@ -1141,273 +1061,204 @@ class MathCalcApp:
         self.resultat_calc.insert(tk.END, texte)
         self.status.config(text="Calcul terminé")
 
-    # ------------------------------------------------------------------
-    # Onglet Graphique
-    # ------------------------------------------------------------------
+    # ---------- Graphique ----------
     def _onglet_graphique(self):
         frame = self._creer_onglet("Graphiques", "📈")
-
         if not HAS_MATPLOTLIB:
-            tk.Label(frame, text="matplotlib n'est pas installé.\n"
-                                 "Installez avec : pip install matplotlib",
-                     fg=COLORS["danger"], bg=COLORS["bg"],
-                     font=("Segoe UI", 12)).pack(expand=True)
+            tk.Label(frame, text="matplotlib n'est pas installé.\npip install matplotlib",
+                     fg=C["danger"], bg=C["bg"], font=("Segoe UI", 12)).pack(expand=True)
             return
-
-        ctrl = tk.Frame(frame, bg=COLORS["bg"])
-        ctrl.pack(fill=tk.X, padx=10, pady=8)
-
-        tk.Label(ctrl, text="f(x) = ", bg=COLORS["bg"], fg=COLORS["text"],
-                 font=("Segoe UI", 10)).pack(side=tk.LEFT)
-        self.entree_fx = ttk.Entry(ctrl, width=30, font=("Consolas", 11))
-        self.entree_fx.insert(0, "x**2")
+        ctrl = tk.Frame(frame, bg=C["bg"]); ctrl.pack(fill=tk.X, padx=10, pady=8)
+        tk.Label(ctrl, text="f(x) = ", bg=C["bg"], fg=C["text"], font=("Segoe UI", 10)).pack(side=tk.LEFT)
+        self.entree_fx = ttk.Entry(ctrl, width=30, font=("Consolas", 11)); self.entree_fx.insert(0,"x**2")
         self.entree_fx.pack(side=tk.LEFT, padx=6)
-
-        tk.Label(ctrl, text="x min :", bg=COLORS["bg"], fg=COLORS["text"]).pack(side=tk.LEFT, padx=(12, 0))
-        self.entree_xmin = ttk.Entry(ctrl, width=6, font=("Consolas", 11))
-        self.entree_xmin.insert(0, "-10")
+        tk.Label(ctrl, text="x min :", bg=C["bg"], fg=C["text"]).pack(side=tk.LEFT, padx=(12,0))
+        self.entree_xmin = ttk.Entry(ctrl, width=6, font=("Consolas", 11)); self.entree_xmin.insert(0,"-10")
         self.entree_xmin.pack(side=tk.LEFT)
-
-        tk.Label(ctrl, text="x max :", bg=COLORS["bg"], fg=COLORS["text"]).pack(side=tk.LEFT, padx=(12, 0))
-        self.entree_xmax = ttk.Entry(ctrl, width=6, font=("Consolas", 11))
-        self.entree_xmax.insert(0, "10")
+        tk.Label(ctrl, text="x max :", bg=C["bg"], fg=C["text"]).pack(side=tk.LEFT, padx=(12,0))
+        self.entree_xmax = ttk.Entry(ctrl, width=6, font=("Consolas", 11)); self.entree_xmax.insert(0,"10")
         self.entree_xmax.pack(side=tk.LEFT)
-
         self._ajouter_bouton(ctrl, "Tracer", self.tracer_fonction, "📊", width=120)
-        self._ajouter_bouton(ctrl, "Effacer", self.effacer_graphique, "🗑",
-                             bg=COLORS["danger"], width=120)
+        self._ajouter_bouton(ctrl, "Effacer", self.effacer_graphique, "🗑", bg=C["danger"], width=120)
 
-        self.fig = Figure(figsize=(8, 5), dpi=100)
+        self.fig = Figure(figsize=(8,5), dpi=100)
         self.ax = self.fig.add_subplot(111)
         self.canvas = FigureCanvasTkAgg(self.fig, master=frame)
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True, padx=10, pady=8)
 
-        ex_frame = tk.LabelFrame(frame, text="Exemples", bg=COLORS["bg"],
-                                 fg=COLORS["text"], font=("Segoe UI", 10, "bold"))
-        ex_frame.pack(fill=tk.X, padx=10, pady=4)
-        for label_txt, valeur in [("x²", "x**2"), ("sin(x)", "sin(x)"),
-                                  ("exp(-x²)", "exp(-x**2)"), ("1/x", "1/x")]:
-            b = tk.Button(ex_frame, text=label_txt,
-                          command=lambda v=valeur: self.remplir_entree(self.entree_fx, v),
-                          bg=COLORS["surface"], fg=COLORS["text"],
-                          font=("Segoe UI", 10), relief=tk.FLAT, bd=1,
-                          highlightbackground=COLORS["border"], highlightthickness=1,
-                          cursor="hand2", width=12)
-            b.pack(side=tk.LEFT, padx=4, pady=4)
+        ex = tk.LabelFrame(frame, text="Exemples", bg=C["bg"], fg=C["text"], font=("Segoe UI", 10, "bold"))
+        ex.pack(fill=tk.X, padx=10, pady=4)
+        for lt, v in [("x²","x**2"),("sin(x)","sin(x)"),("exp(-x²)","exp(-x**2)"),("1/x","1/x")]:
+            bt = tk.Button(ex, text=lt, command=lambda val=v: self._remplir(self.entree_fx, val),
+                           bg=C["surface"], fg=C["text"], font=("Segoe UI", 10),
+                           relief=tk.FLAT, bd=1, highlightbackground=C["border"],
+                           highlightthickness=1, cursor="hand2", width=12)
+            bt.pack(side=tk.LEFT, padx=4, pady=4)
 
     def tracer_fonction(self):
         if not HAS_MATPLOTLIB:
             return
         expr_str = self.entree_fx.get().strip()
         try:
-            xmin = float(self.entree_xmin.get())
-            xmax = float(self.entree_xmax.get())
+            xmin = float(self.entree_xmin.get()); xmax = float(self.entree_xmax.get())
         except ValueError:
-            messagebox.showerror("Erreur", "Bornes invalides.")
-            return
+            messagebox.showerror("Erreur", "Bornes invalides."); return
         if xmin >= xmax:
-            messagebox.showerror("Erreur", "x min doit être < x max.")
-            return
+            messagebox.showerror("Erreur", "x min < x max requis."); return
         try:
             x = np.linspace(xmin, xmax, 1000)
-            contexte = {"x": x, "np": np, "sin": np.sin, "cos": np.cos, "tan": np.tan,
-                        "exp": np.exp, "log": np.log, "sqrt": np.sqrt,
-                        "pi": np.pi, "e": np.e, "abs": np.abs}
-            y = eval(expr_str, {"__builtins__": {}}, contexte)
+            ctx = {"x":x,"np":np,"sin":np.sin,"cos":np.cos,"tan":np.tan,
+                   "exp":np.exp,"log":np.log,"sqrt":np.sqrt,"pi":np.pi,"e":np.e,"abs":np.abs}
+            y = eval(expr_str, {"__builtins__":{}}, ctx)
         except Exception as exc:
-            messagebox.showerror("Erreur", f"Impossible de tracer : {exc}")
-            return
+            messagebox.showerror("Erreur", f"Impossible de tracer : {exc}"); return
         self.ax.clear()
-        self.ax.plot(x, y, linewidth=2.5, color=COLORS["primary"])
-        self.ax.axhline(0, color="black", linewidth=0.8)
-        self.ax.axvline(0, color="black", linewidth=0.8)
+        self.ax.plot(x, y, linewidth=2.5, color=C["primary"])
+        self.ax.axhline(0, color="black", linewidth=0.8); self.ax.axvline(0, color="black", linewidth=0.8)
         self.ax.set_title(f"f(x) = {expr_str}", fontsize=12, fontweight="bold")
-        self.ax.set_xlabel("x", fontsize=10)
-        self.ax.set_ylabel("f(x)", fontsize=10)
-        self.ax.grid(True, alpha=0.3)
-        self.canvas.draw()
-        self.status.config(text="Graphique tracé")
+        self.ax.set_xlabel("x"); self.ax.set_ylabel("f(x)"); self.ax.grid(True, alpha=0.3)
+        self.canvas.draw(); self.status.config(text="Graphique tracé")
 
     def effacer_graphique(self):
         if HAS_MATPLOTLIB:
-            self.ax.clear()
-            self.ax.grid(True, alpha=0.3)
-            self.canvas.draw()
+            self.ax.clear(); self.ax.grid(True, alpha=0.3); self.canvas.draw()
 
-    # ------------------------------------------------------------------
-    # Onglet Statistiques
-    # ------------------------------------------------------------------
+    # ---------- Statistiques ----------
     def _onglet_statistiques(self):
         frame = self._creer_onglet("Statistiques", "📊")
-
-        self.entree_stats = self._ajouter_saisie(frame, "Données (séparées par des espaces) :",
-                                                 "Ex: 1 2 3 4 5 6 7 8 9 10")
+        self.entree_stats = self._ajouter_saisie(frame, "Données (espaces) :", "Ex: 1 2 3 4 5 6 7 8 9 10")
         self._ajouter_bouton(frame, "Calculer les stats", self.executer_statistiques, "📈")
-
-        self.entree_reg = self._ajouter_saisie(frame, "Régression linéaire (x,y ; x,y ; ...) :",
-                                               "Ex: 1,2 ; 2,4 ; 3,6 ; 4,8")
+        self.entree_reg = self._ajouter_saisie(frame, "Régression (x,y ; x,y ; ...) :", "Ex: 1,2 ; 2,4 ; 3,6")
         self._ajouter_bouton(frame, "Régression", self.executer_regression, "📉")
-
-        fr = tk.Frame(frame, bg=COLORS["bg"])
-        fr.pack(fill=tk.X, padx=10, pady=6)
-        self.entree_binom = self._ajouter_saisie(fr, "Loi binomiale (n p k) :",
-                                                 "Ex: 10 0.5 3")
-        self.entree_binom.pack(fill=tk.X, padx=10, pady=(0, 8))
+        fr = tk.Frame(frame, bg=C["bg"]); fr.pack(fill=tk.X, padx=10, pady=6)
+        self.entree_binom = self._ajouter_saisie(fr, "Binomiale (n p k) :", "Ex: 10 0.5 3")
+        self.entree_binom.pack(fill=tk.X, padx=10, pady=(0,8))
         self._ajouter_bouton(fr, "P(X=k)", self.executer_binomiale, "🎲")
-
-        self.entree_norm = self._ajouter_saisie(fr, "Loi normale (x μ σ) :",
-                                                "Ex: 1.5 0 1")
-        self.entree_norm.pack(fill=tk.X, padx=10, pady=(0, 8))
+        self.entree_norm = self._ajouter_saisie(fr, "Normale (x μ σ) :", "Ex: 1.5 0 1")
+        self.entree_norm.pack(fill=tk.X, padx=10, pady=(0,8))
         self._ajouter_bouton(fr, "f(x)", self.executer_normale, "🔔")
-
         self.resultat_stats = self._ajouter_resultat(frame)
 
     def executer_statistiques(self):
-        texte = self.moteur.statistiques(self.entree_stats.get())
-        self.resultat_stats.delete("1.0", tk.END)
-        self.resultat_stats.insert(tk.END, texte)
-
+        t = self.moteur.statistiques(self.entree_stats.get())
+        self.resultat_stats.delete("1.0", tk.END); self.resultat_stats.insert(tk.END, t)
     def executer_regression(self):
-        texte = self.moteur.regression_lineaire(self.entree_reg.get())
-        self.resultat_stats.delete("1.0", tk.END)
-        self.resultat_stats.insert(tk.END, texte)
-
+        t = self.moteur.regression_lineaire(self.entree_reg.get())
+        self.resultat_stats.delete("1.0", tk.END); self.resultat_stats.insert(tk.END, t)
     def executer_binomiale(self):
-        texte = self.moteur.probabilite_binomial(self.entree_binom.get())
-        self.resultat_stats.delete("1.0", tk.END)
-        self.resultat_stats.insert(tk.END, texte)
-
+        t = self.moteur.probabilite_binomial(self.entree_binom.get())
+        self.resultat_stats.delete("1.0", tk.END); self.resultat_stats.insert(tk.END, t)
     def executer_normale(self):
-        texte = self.moteur.probabilite_normale(self.entree_norm.get())
-        self.resultat_stats.delete("1.0", tk.END)
-        self.resultat_stats.insert(tk.END, texte)
+        t = self.moteur.probabilite_normale(self.entree_norm.get())
+        self.resultat_stats.delete("1.0", tk.END); self.resultat_stats.insert(tk.END, t)
 
-    # ------------------------------------------------------------------
-    # Onglet Maths Avancées
-    # ------------------------------------------------------------------
+    # ---------- Maths avancées ----------
     def _onglet_maths_avancees(self):
         frame = self._creer_onglet("Maths Avancées", "🔢")
-
         fr1 = tk.LabelFrame(frame, text="Système d'équations linéaires (n×n)",
-                            bg=COLORS["bg"], fg=COLORS["text"],
-                            font=("Segoe UI", 10, "bold"))
+                            bg=C["bg"], fg=C["text"], font=("Segoe UI", 10, "bold"))
         fr1.pack(fill=tk.X, padx=10, pady=8)
-        tk.Label(fr1, text="Saisissez les équations séparées par ' ; ' :",
-                 bg=COLORS["bg"], fg=COLORS["text_secondary"]).pack(anchor=tk.W, padx=8, pady=2)
+        tk.Label(fr1, text="Équations séparées par ' ; ' :", bg=C["bg"], fg=C["text_m"]).pack(anchor=tk.W, padx=8, pady=2)
         self.entree_systeme = ttk.Entry(fr1, width=100, font=("Consolas", 11))
         self.entree_systeme.insert(0, "2x + 3y = 8 ; x - y = 1")
         self.entree_systeme.pack(fill=tk.X, padx=8, pady=4)
-        self._ajouter_bouton(fr1, "Résoudre le système", self.executer_systeme, "🔢", width=180)
+        self._ajouter_bouton(fr1, "Résoudre le système", self.executer_systeme, "🔢", width=190)
 
-        fr2 = tk.LabelFrame(frame, text="Analyse de matrice [[a,b],[c,d]]",
-                            bg=COLORS["bg"], fg=COLORS["text"],
-                            font=("Segoe UI", 10, "bold"))
+        fr2 = tk.LabelFrame(frame, text="Matrice [[a,b],[c,d]]",
+                            bg=C["bg"], fg=C["text"], font=("Segoe UI", 10, "bold"))
         fr2.pack(fill=tk.X, padx=10, pady=8)
         tk.Label(fr2, text="Ex: matrice [[1,2],[3,4]].inv()  |  .det()  |  .rang()  |  .prop()  |  .trace()",
-                 bg=COLORS["bg"], fg=COLORS["text_secondary"]).pack(anchor=tk.W, padx=8, pady=2)
+                 bg=C["bg"], fg=C["text_m"]).pack(anchor=tk.W, padx=8, pady=2)
         self.entree_mat = ttk.Entry(fr2, width=100, font=("Consolas", 11))
         self.entree_mat.insert(0, "matrice [[1,2],[3,4]].inv()")
         self.entree_mat.pack(fill=tk.X, padx=8, pady=4)
-        self._ajouter_bouton(fr2, "Calculer", self.executer_matrice, "🔷", width=180)
-
+        self._ajouter_bouton(fr2, "Calculer", self.executer_matrice, "🔷", width=190)
         self.resultat_maths = self._ajouter_resultat(frame)
 
     def executer_systeme(self):
-        texte = self.moteur.resoudre_systeme_n(self.entree_systeme.get())
-        self.resultat_maths.delete("1.0", tk.END)
-        self.resultat_maths.insert(tk.END, texte)
-
+        t = self.moteur.resoudre_systeme_n(self.entree_systeme.get())
+        self.resultat_maths.delete("1.0", tk.END); self.resultat_maths.insert(tk.END, t)
     def executer_matrice(self):
-        entree = self.entree_mat.get()
-        if any(a in entree.lower() for a in {".det", ".inv", ".rang", ".prop", ".trace",
-                                             "déterminant", "inverse", "propres"}):
-            texte = self.moteur.analyse_matrice(entree)
+        e = self.entree_mat.get()
+        if any(a in e.lower() for a in {".det",".inv",".rang",".prop",".trace","déterminant","inverse","propres"}):
+            t = self.moteur.analyse_matrice(e)
         else:
-            texte = self.moteur.operation_matrice_avancee(entree)
-        self.resultat_maths.delete("1.0", tk.END)
-        self.resultat_maths.insert(tk.END, texte)
+            t = self.moteur.operation_matrice_avancee(e)
+        self.resultat_maths.delete("1.0", tk.END); self.resultat_maths.insert(tk.END, t)
 
-    # ------------------------------------------------------------------
-    # Onglet Physique
-    # ------------------------------------------------------------------
+    # ---------- Physique ----------
     def _onglet_physique(self):
         frame = self._creer_onglet("Physique", "⚛️")
-
         fr1 = tk.LabelFrame(frame, text="Cinématique et Dynamique",
-                            bg=COLORS["bg"], fg=COLORS["text"],
-                            font=("Segoe UI", 10, "bold"))
+                            bg=C["bg"], fg=C["text"], font=("Segoe UI", 10, "bold"))
         fr1.pack(fill=tk.X, padx=10, pady=6)
         tk.Label(fr1, text="cinema mru x0 v t  |  mrua x0 v0 a t  |  proj v0 angle t  |  pendule L",
-                 bg=COLORS["bg"], fg=COLORS["text_secondary"], font=("Consolas", 9)).pack(anchor=tk.W, padx=6, pady=1)
+                 bg=C["bg"], fg=C["text_m"], font=("Consolas", 9)).pack(anchor=tk.W, padx=6, pady=1)
         tk.Label(fr1, text="dyn poids m  |  force m a  |  ec m v  |  ep m h  |  travail F d  |  puissance W t  |  impulsion F t  |  elastique k x",
-                 bg=COLORS["bg"], fg=COLORS["text_secondary"], font=("Consolas", 9)).pack(anchor=tk.W, padx=6, pady=1)
+                 bg=C["bg"], fg=C["text_m"], font=("Consolas", 9)).pack(anchor=tk.W, padx=6, pady=1)
         self.entree_dyn = ttk.Entry(fr1, width=110, font=("Consolas", 11))
         self.entree_dyn.insert(0, "dyn ec 2 3")
         self.entree_dyn.pack(fill=tk.X, padx=6, pady=4)
-        self._ajouter_bouton(fr1, "Calculer", self.executer_dynamique, "⚡", width=180)
+        self._ajouter_bouton(fr1, "Calculer", self.executer_dynamique, "⚡", width=190)
 
         fr2 = tk.LabelFrame(frame, text="Physique Quantique",
-                            bg=COLORS["bg"], fg=COLORS["text"],
-                            font=("Segoe UI", 10, "bold"))
+                            bg=C["bg"], fg=C["text"], font=("Segoe UI", 10, "bold"))
         fr2.pack(fill=tk.X, padx=10, pady=6)
         tk.Label(fr2, text="quant boite n m L  |  harmonique n m omega  |  hydrogene n  |  heisenberg dx dp",
-                 bg=COLORS["bg"], fg=COLORS["text_secondary"], font=("Consolas", 9)).pack(anchor=tk.W, padx=6, pady=1)
+                 bg=C["bg"], fg=C["text_m"], font=("Consolas", 9)).pack(anchor=tk.W, padx=6, pady=1)
         self.entree_quant = ttk.Entry(fr2, width=110, font=("Consolas", 11))
         self.entree_quant.insert(0, "quant boite 1 9.11e-31 1e-10")
         self.entree_quant.pack(fill=tk.X, padx=6, pady=4)
-        self._ajouter_bouton(fr2, "Calculer", self.executer_quantique, "⚛️", width=180)
+        self._ajouter_bouton(fr2, "Calculer", self.executer_quantique, "⚛️", width=190)
 
         fr3 = tk.LabelFrame(frame, text="Ondes et Énergie",
-                            bg=COLORS["bg"], fg=COLORS["text"],
-                            font=("Segoe UI", 10, "bold"))
+                            bg=C["bg"], fg=C["text"], font=("Segoe UI", 10, "bold"))
         fr3.pack(fill=tk.X, padx=10, pady=6)
-        tk.Label(fr3, text="onde vitesse f lambda  |  doppler f0 vs v  |  interference d lambda L",
-                 bg=COLORS["bg"], fg=COLORS["text_secondary"], font=("Consolas", 9)).pack(anchor=tk.W, padx=6, pady=1)
-        tk.Label(fr3, text="energie rendement Eout Ein  |  thermique m c dt  |  electrique U I t  |  resistance R I t",
-                 bg=COLORS["bg"], fg=COLORS["text_secondary"], font=("Consolas", 9)).pack(anchor=tk.W, padx=6, pady=1)
+        tk.Label(fr3, text="onde vitesse f lambda  |  doppler f0 vs v  |  energie rendement Eout Ein",
+                 bg=C["bg"], fg=C["text_m"], font=("Consolas", 9)).pack(anchor=tk.W, padx=6, pady=1)
         self.entree_onde = ttk.Entry(fr3, width=110, font=("Consolas", 11))
         self.entree_onde.insert(0, "energie rendement 80 100")
         self.entree_onde.pack(fill=tk.X, padx=6, pady=4)
-        self._ajouter_bouton(fr3, "Calculer", self.executer_onde, "⚡", width=180)
-
+        self._ajouter_bouton(fr3, "Calculer", self.executer_onde, "⚡", width=190)
         self.resultat_physique = self._ajouter_resultat(frame)
 
     def executer_dynamique(self):
-        entree = self.entree_dyn.get()
-        if entree.split()[0].lower() == "cinema":
-            texte = self.moteur.physique_cinematique(entree)
-        else:
-            texte = self.moteur.physique_dynamique(entree)
-        self.resultat_physique.delete("1.0", tk.END)
-        self.resultat_physique.insert(tk.END, texte)
-
+        e = self.entree_dyn.get()
+        t = self.moteur.physique_cinematique(e) if e.split()[0].lower()=="cinema" else self.moteur.physique_dynamique(e)
+        self.resultat_physique.delete("1.0", tk.END); self.resultat_physique.insert(tk.END, t)
     def executer_quantique(self):
-        texte = self.moteur.physique_quantique(self.entree_quant.get())
-        self.resultat_physique.delete("1.0", tk.END)
-        self.resultat_physique.insert(tk.END, texte)
-
+        t = self.moteur.physique_quantique(self.entree_quant.get())
+        self.resultat_physique.delete("1.0", tk.END); self.resultat_physique.insert(tk.END, t)
     def executer_onde(self):
-        texte = self.moteur.physique_ondes_energie(self.entree_onde.get())
-        self.resultat_physique.delete("1.0", tk.END)
-        self.resultat_physique.insert(tk.END, texte)
+        t = self.moteur.physique_ondes_energie(self.entree_onde.get())
+        self.resultat_physique.delete("1.0", tk.END); self.resultat_physique.insert(tk.END, t)
 
-    # ------------------------------------------------------------------
-    # Onglet Historique
-    # ------------------------------------------------------------------
+    # ---------- Outils ----------
+    def _onglet_outils(self):
+        frame = self._creer_onglet("Outils", "🔧")
+        self.entree_conv = self._ajouter_saisie(frame, "Conversion d'unités :", "Ex: convertir 100 cm en m")
+        self._ajouter_bouton(frame, "Convertir", self.executer_conversion, "📏")
+        self.entree_const = self._ajouter_saisie(frame, "Constante physique :", "Ex: constante c")
+        self._ajouter_bouton(frame, "Afficher", self.executer_constante, "⚛️")
+        self.resultat_outils = self._ajouter_resultat(frame)
+
+    def executer_conversion(self):
+        t = self.moteur.convertir_unites(self.entree_conv.get())
+        self.resultat_outils.delete("1.0", tk.END); self.resultat_outils.insert(tk.END, t)
+    def executer_constante(self):
+        t = self.moteur.constante_physique(self.entree_const.get())
+        self.resultat_outils.delete("1.0", tk.END); self.resultat_outils.insert(tk.END, t)
+
+    # ---------- Historique ----------
     def _onglet_historique(self):
         frame = self._creer_onglet("Historique", "🕒")
-        self.texte_historique = scrolledtext.ScrolledText(frame, wrap=tk.WORD,
-                                                          font=("Consolas", 10),
-                                                          bg=COLORS["surface"],
-                                                          relief=tk.FLAT, bd=1,
-                                                          highlightbackground=COLORS["border"],
-                                                          highlightthickness=1)
+        self.texte_historique = scrolledtext.ScrolledText(frame, wrap=tk.WORD, font=("Consolas", 10),
+                                                          bg=C["surface"], relief=tk.FLAT, bd=1,
+                                                          highlightbackground=C["border"], highlightthickness=1)
         self.texte_historique.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
-        btn_frame = tk.Frame(frame, bg=COLORS["bg"])
-        btn_frame.pack(fill=tk.X, padx=10, pady=4)
-        self._ajouter_bouton(btn_frame, "Actualiser", self.actualiser_historique, "🔄", width=140)
-        self._ajouter_bouton(btn_frame, "Effacer", self.effacer_historique, "🗑",
-                             bg=COLORS["danger"], width=140)
+        bf = tk.Frame(frame, bg=C["bg"]); bf.pack(fill=tk.X, padx=10, pady=4)
+        self._ajouter_bouton(bf, "Actualiser", self.actualiser_historique, "🔄", width=150)
+        self._ajouter_bouton(bf, "Effacer", self.effacer_historique, "🗑", bg=C["danger"], width=150)
         self.actualiser_historique()
 
     def actualiser_historique(self):
@@ -1416,24 +1267,16 @@ class MathCalcApp:
             self.texte_historique.insert(tk.END, "Historique vide.")
         else:
             self.texte_historique.insert(tk.END, "\n".join(self.moteur.historique))
-
     def effacer_historique(self):
-        self.moteur.historique.clear()
-        self.actualiser_historique()
+        self.moteur.historique.clear(); self.actualiser_historique()
 
-    # ------------------------------------------------------------------
-    # Divers
-    # ------------------------------------------------------------------
     def _verifier_dependances(self):
-        manquants = []
-        if not HAS_SYMPY:
-            manquants.append("sympy")
-        if not HAS_NUMPY:
-            manquants.append("numpy")
-        if not HAS_MATPLOTLIB:
-            manquants.append("matplotlib")
-        if manquants:
-            self.status.config(text=f"Dépendances manquantes : {', '.join(manquants)}")
+        manq = []
+        if not HAS_SYMPY: manq.append("sympy")
+        if not HAS_NUMPY: manq.append("numpy")
+        if not HAS_MATPLOTLIB: manq.append("matplotlib")
+        if manq:
+            self.status.config(text=f"Dépendances manquantes : {', '.join(manq)}")
 
     def run(self):
         self.root.mainloop()
