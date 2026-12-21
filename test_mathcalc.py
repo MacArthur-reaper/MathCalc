@@ -35,6 +35,18 @@ class TestInterpreteur(unittest.TestCase):
         domain, _ = self.run_query("énergie cinétique de masse 2 vitesse 3")
         self.assertEqual(domain, "dyn")
 
+    def test_combined_function_plot_and_roots(self):
+        question = (
+            "trace la courbe de f(x)=3x^3+3x^2+3 "
+            "trouve les valeur de x pour f(x)=0"
+        )
+        domain, result = self.run_query(question)
+        self.assertEqual(domain, "fonction_analyse")
+        self.assertIn("Factorisation", result)
+        self.assertIn("Résolution de f(x) = 0", result)
+        self.assertIn("-1.46557", result)
+        self.assertIn("graphique", result.lower())
+
     def test_unknown_question_is_not_guessed(self):
         self.assertEqual(self.nlp.interpreter("salut comment ça va")[0], None)
 

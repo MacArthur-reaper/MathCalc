@@ -62,6 +62,13 @@ class InterpreteurNaturel:
         p = phrase.strip()
         basse = p.lower()
 
+        # Une même demande peut contenir plusieurs objectifs : calculer les
+        # zéros d'une fonction et la tracer. Ce scénario doit rester atomique.
+        if (any(m in basse for m in ["tracer", "graphique", "courbe"])
+                and any(m in basse for m in ["racine", "zéro", "zero", "f(x)=0", "f(x) = 0"])
+                and re.search(r"(?:f\s*\(\s*x\s*\)|y)\s*=", basse)):
+            return ("fonction_analyse", p, None)
+
         # ---------- ÉQUATIONS ----------
         if any(m in basse for m in ["équation", "equation", "résous", "resous", "résoudre", "resoudre", "trouve x", "trouver x"]):
             expr = self._extraire_equation(p)
@@ -240,6 +247,8 @@ class InterpreteurNaturel:
             if domaine == "calcul":
                 expr, val = m.evaluer_expression(commande)
                 return f"{expr} = {m._fmt(val) if val is not None else val}"
+            elif domaine == "fonction_analyse":
+                return self._analyser_fonction(commande)
             elif domaine == "equation":
                 return m.resoudre_equation(commande)
             elif domaine == "derivee":
@@ -317,6 +326,56 @@ class InterpreteurNaturel:
                 return f"Je n'ai pas compris la demande : {commande}"
         except Exception as exc:
             return f"Erreur lors de l'exécution : {exc}"
+
+    def _analyser_fonction(self, question: str) -> str:
+        """Analyse une demande composée : définition de f(x), zéros et graphe."""
+        match = re.search(
+            r"(?:f\s*\(\s*x\s*\)|y)\s*=\s*(.+?)(?=\s+(?:(?:et\s+)?(?:trouve|donne|calcule|résous|resous))|[,;]|$)",
+            question, flags=re.IGNORECASE,
+        )
+        if not match:
+            return "Je n’ai pas trouvé la définition de f(x). Écrivez par exemple : f(x) = x^2 - 4."
+        expr_text = match.group(1).strip().rstrip(".")
+        expr_text = self.moteur._normaliser(expr_text)
+        if not HAS_SYMPY:
+            return "Le calcul formel est indisponible : installez SymPy pour calculer les zéros."
+        x = sp.Symbol("x", real=True)
+        try:
+            expr = sp.sympify(expr_text, locals={"x": x})
+            if x not in expr.free_symbols:
+                raise ValueError("la fonction doit dépendre de x")
+            zeros = sp.solve(sp.Eq(expr, 0), x)
+            if not zeros:
+                zeros_text = "Aucun zéro exact n’a été trouvé."
+            else:
+                real_lines, complex_lines = [], []
+                for root in zeros:
+                    numeric = complex(sp.N(root))
+                    if abs(numeric.imag) < 1e-10:
+                        exact = sp.sstr(root)
+                        real_lines.append(
+                            f"x = {exact}" if len(exact) <= 28
+                            else f"x ≈ {numeric.real:.8g}"
+                        )
+                    else:
+                        complex_lines.append(
+                            f"x ≈ {numeric.real:.8g} {numeric.imag:+.8g}i"
+                        )
+                sections = []
+                if real_lines:
+                    sections.append("Zéros réels :\n" + "\n".join(real_lines))
+                if complex_lines:
+                    sections.append("Zéros complexes :\n" + "\n".join(complex_lines))
+                zeros_text = "\n".join(sections)
+            factored = sp.factor(expr)
+            return (
+                f"Fonction analysée : f(x) = {sp.sstr(expr)}\n"
+                f"Factorisation : f(x) = {sp.sstr(factored)}\n\n"
+                f"Résolution de f(x) = 0 :\n{zeros_text}\n\n"
+                "Le graphique de la fonction est affiché ci-dessous."
+            )
+        except Exception as exc:
+            return f"Impossible d’analyser f(x) = {expr_text} : {exc}"
 
 
 # ===========================================================================
@@ -1129,7 +1188,9 @@ class MathCalcApp:
         self.notebook = ttk.Notebook(self.root)
         self.notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
-        self._onglet_accueil()
+        # L'assistant est le point d'entrée par défaut : l'utilisateur formule
+        # son besoin, l'interpréteur sélectionne le moteur adapté.
+        self._onglet_langage_naturel()
         self._onglet_calcul_simple()
         self._onglet_calculatrice()
         self._onglet_graphique()
@@ -1137,7 +1198,6 @@ class MathCalcApp:
         self._onglet_maths_avancees()
         self._onglet_physique()
         self._onglet_outils()
-        self._onglet_langage_naturel()
         self._onglet_historique()
 
         self.status = tk.Label(self.root, text="Prêt", bg=C["surface"], fg=C["text_m"],
@@ -1559,97 +1619,83 @@ class MathCalcApp:
 
     # ---------- Langage Naturel ----------
     def _onglet_langage_naturel(self):
-        frame = self._creer_onglet("Langage Naturel", "💬")
+        frame = self._creer_onglet("Assistant", "M")
+        frame.columnconfigure(0, weight=1)
+        frame.rowconfigure(2, weight=1)
 
-        # Intro
-        intro = tk.Label(frame,
-                         text="Posez votre question en français courant. MathCalc comprend et résout automatiquement.",
-                         font=("Segoe UI", 11, "italic"), bg=C["bg"], fg=C["text_m"])
-        intro.pack(anchor=tk.W, padx=10, pady=(10, 5))
+        hero = tk.Frame(frame, bg=C["bg"])
+        hero.grid(row=0, column=0, sticky="ew", padx=34, pady=(30, 14))
+        tk.Label(hero, text="Assistant scientifique", font=("Segoe UI", 23, "bold"),
+                 bg=C["bg"], fg=C["text"]).pack(anchor=tk.W)
+        tk.Label(hero, text="Décrivez votre problème. MathCalc choisit automatiquement l’outil adapté.",
+                 font=("Segoe UI", 11), bg=C["bg"], fg=C["text_m"]).pack(anchor=tk.W, pady=(4, 0))
 
-        # Saisie
-        tk.Label(frame, text="Votre question :", font=("Segoe UI", 10, "bold"),
-                 bg=C["bg"], fg=C["text"]).pack(anchor=tk.W, padx=10, pady=(8, 2))
-        self.entree_nlp = ttk.Entry(frame, font=("Segoe UI", 12), width=90)
-        self.entree_nlp.pack(fill=tk.X, padx=10, pady=(0, 8))
+        composer = tk.Frame(frame, bg=C["surface"], highlightbackground=C["border"],
+                            highlightthickness=1)
+        composer.grid(row=1, column=0, sticky="ew", padx=34, pady=(0, 14))
+        composer.columnconfigure(0, weight=1)
+        tk.Label(composer, text="VOTRE QUESTION", font=("Segoe UI", 9, "bold"),
+                 bg=C["surface"], fg=C["text_m"]).grid(row=0, column=0, sticky="w", padx=16, pady=(12, 4))
+        self.entree_nlp = ttk.Entry(composer, font=("Segoe UI", 14))
+        self.entree_nlp.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 12), ipady=8)
         self.entree_nlp.bind("<Return>", lambda e: self.executer_nlp())
 
-        bf = tk.Frame(frame, bg=C["bg"]); bf.pack(fill=tk.X, padx=10, pady=6)
-        self._ajouter_bouton(bf, "Résoudre", self.executer_nlp, "💡", width=150)
-        self._ajouter_bouton(bf, "Effacer", lambda: self.entree_nlp.delete(0, tk.END), "🗑",
-                             bg=C["danger"], width=150)
+        actions = tk.Frame(composer, bg=C["surface"])
+        actions.grid(row=2, column=0, sticky="ew", padx=12, pady=(0, 10))
+        tk.Button(actions, text="Résoudre  →", command=self.executer_nlp,
+                  font=("Segoe UI", 10, "bold"), bg=C["primary"], fg="white",
+                  activebackground=C["primary_d"], activeforeground="white",
+                  relief=tk.FLAT, padx=18, pady=8, cursor="hand2").pack(side=tk.LEFT, padx=4)
+        tk.Button(actions, text="Effacer", command=lambda: self.entree_nlp.delete(0, tk.END),
+                  font=("Segoe UI", 10), bg=C["surface"], fg=C["text_m"],
+                  relief=tk.FLAT, padx=12, pady=8, cursor="hand2").pack(side=tk.LEFT)
 
-        # Exemples guidés par domaine
-        ex_frame = tk.LabelFrame(frame, text="Exemples de questions naturelles",
-                                 bg=C["bg"], fg=C["text"], font=("Segoe UI", 10, "bold"))
-        ex_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=8)
-
-        exemples = [
-            ("🧮 Calcul", [
-                "combien font 25 + 37 * 2",
-                "calcule la racine carrée de 144",
-            ]),
-            ("📐 Équation", [
-                "résous 2x + 5 = 15",
-                "trouve x pour x^2 - 5x + 6 = 0",
-            ]),
-            ("∂ Dérivée", [
-                "dérivée de x^2 + 3x + 2",
-                "dériver sin(x)",
-            ]),
-            ("∫ Intégrale", [
-                "intégrale de x^2 de 0 à 2",
-                "intégrer x^3",
-            ]),
-            ("📊 Stats", [
-                "moyenne de 1 2 3 4 5",
-                "statistiques de 10 20 30 40 50",
-            ]),
-            ("⚡ Dynamique", [
-                "énergie cinétique de masse 2 vitesse 3",
-                "force de masse 5 accélération 2",
-            ]),
-            ("⚛️ Quantique", [
-                "énergie particule dans une boîte n=1 masse 9.11e-31 L=1e-10",
-                "incertitude heisenberg dx=1e-10 dp=1e-20",
-            ]),
-            ("📏 Conversion", [
-                "convertir 100 cm en m",
-                "convertir 5 km en m",
-            ]),
-            ("⚛️ Constante", [
-                "constante c",
-                "valeur de la constante de planck",
-            ]),
-        ]
-
-        # Afficher les exemples en colonnes
-        col_frame = tk.Frame(ex_frame, bg=C["bg"])
-        col_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
-        col_idx = 0
-        for domaine, liste in exemples:
-            cf = tk.Frame(col_frame, bg=C["surface"], relief=tk.FLAT, bd=1,
-                          highlightbackground=C["border"], highlightthickness=1)
-            cf.grid(row=0, column=col_idx, padx=4, pady=4, sticky="nsew")
-            col_idx += 1
-            tk.Label(cf, text=domaine, font=("Segoe UI", 9, "bold"),
-                     bg=C["surface"], fg=C["primary"]).pack(anchor=tk.W, padx=6, pady=(4, 2))
-            for ex in liste:
-                bt = tk.Button(cf, text=ex, command=lambda val=ex: self.remplir_nlp(val),
-                               bg="#ffffff", fg=C["text"], font=("Segoe UI", 9),
-                               relief=tk.FLAT, bd=1, highlightbackground=C["border"],
-                               highlightthickness=1, cursor="hand2", anchor=tk.W,
-                               width=34, justify=tk.LEFT)
-                bt.pack(anchor=tk.W, padx=6, pady=2)
-        # Configurer la grille pour s'étendre
-        for i in range(col_idx):
-            col_frame.grid_columnconfigure(i, weight=1)
-
-        self.resultat_nlp = self._ajouter_resultat(frame)
+        content = tk.Frame(frame, bg=C["bg"])
+        content.grid(row=2, column=0, sticky="nsew", padx=34, pady=(0, 24))
+        content.columnconfigure(0, weight=1)
+        content.rowconfigure(2, weight=1)
+        tk.Label(content, text="ESSAYEZ UNE QUESTION", font=("Segoe UI", 9, "bold"),
+                 bg=C["bg"], fg=C["text_m"]).grid(row=0, column=0, sticky="w", pady=(0, 8))
+        examples = tk.Frame(content, bg=C["bg"])
+        examples.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        for question in ("Résous 2x + 5 = 15", "Dérivée de x^2 + 3x",
+                         "Moyenne de 1 2 3 4 5", "Énergie cinétique masse 2 vitesse 3",
+                         "Convertir 100 cm en m"):
+            tk.Button(examples, text=question,
+                      command=lambda q=question: self._soumettre_exemple(q),
+                      font=("Segoe UI", 9), bg=C["surface"], fg=C["text"],
+                      relief=tk.FLAT, padx=10, pady=7, cursor="hand2",
+                      highlightbackground=C["border"], highlightthickness=1).pack(
+                          side=tk.LEFT, padx=(0, 7), pady=2)
+        result_card = tk.Frame(content, bg=C["surface"], highlightbackground=C["border"],
+                               highlightthickness=1)
+        result_card.grid(row=2, column=0, sticky="nsew")
+        result_card.rowconfigure(1, weight=1)
+        result_card.columnconfigure(0, weight=1)
+        tk.Label(result_card, text="RÉSOLUTION", font=("Segoe UI", 9, "bold"),
+                 bg=C["surface"], fg=C["text_m"]).grid(row=0, column=0, sticky="w", padx=14, pady=10)
+        self.resultat_nlp = scrolledtext.ScrolledText(
+            result_card, wrap=tk.WORD, font=("Segoe UI", 11), height=12,
+            bg=C["surface"], fg=C["text"], relief=tk.FLAT, bd=0,
+            padx=14, pady=8, state=tk.DISABLED)
+        self.resultat_nlp.grid(row=1, column=0, sticky="nsew")
+        self.assistant_graph_frame = tk.Frame(content, bg=C["surface"],
+                                              highlightbackground=C["border"],
+                                              highlightthickness=1)
+        if HAS_MATPLOTLIB:
+            self.assistant_fig = Figure(figsize=(8, 2.7), dpi=90, facecolor="white")
+            self.assistant_ax = self.assistant_fig.add_subplot(111)
+            self.assistant_canvas = FigureCanvasTkAgg(
+                self.assistant_fig, master=self.assistant_graph_frame)
+            self.assistant_canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True, padx=8, pady=6)
 
     def remplir_nlp(self, valeur: str):
         self.entree_nlp.delete(0, tk.END)
         self.entree_nlp.insert(0, valeur)
+
+    def _soumettre_exemple(self, valeur: str):
+        self.remplir_nlp(valeur)
+        self.executer_nlp()
 
     def executer_nlp(self):
         entree = self.entree_nlp.get().strip()
@@ -1658,6 +1704,10 @@ class MathCalcApp:
         domaine, commande, params = self.nlp.interpreter(entree)
         if domaine is not None and commande is not None:
             texte = self.nlp.executer(domaine, commande, params)
+            if domaine == "fonction_analyse":
+                self._tracer_fonction_assistant(entree)
+            elif hasattr(self, "assistant_graph_frame"):
+                self.assistant_graph_frame.grid_forget()
             domaines_noms = {
                 "calcul": "🧮 Calcul", "equation": "📐 Équation", "derivee": "∂ Dérivée",
                 "integrale": "∫ Intégrale", "stats": "📊 Statistiques", "regression": "📉 Régression",
@@ -1669,9 +1719,51 @@ class MathCalcApp:
             texte = f"[{domaines_noms.get(domaine, domaine)}]\nQuestion : {entree}\n\n{texte}"
         else:
             texte = f"Je n'ai pas compris cette question. Essayez par exemple :\n• 'résous 2x + 5 = 15'\n• 'dérivée de x^2 + 3x + 2'\n• 'moyenne de 1 2 3 4 5'\n• 'énergie cinétique de masse 2 vitesse 3'"
+        self.resultat_nlp.config(state=tk.NORMAL)
         self.resultat_nlp.delete("1.0", tk.END)
         self.resultat_nlp.insert(tk.END, texte)
-        self.status.config(text="Langage naturel traité")
+        self.resultat_nlp.config(state=tk.DISABLED)
+        self.status.config(text=f"Résolution terminée — domaine : {domaine}" if domaine else "Question non reconnue")
+
+    def _tracer_fonction_assistant(self, question: str):
+        """Trace, dans la réponse courante, la fonction analysée par SymPy."""
+        if not HAS_MATPLOTLIB or not HAS_NUMPY:
+            return
+        match = re.search(
+            r"(?:f\s*\(\s*x\s*\)|y)\s*=\s*(.+?)(?=\s+(?:(?:et\s+)?(?:trouve|donne|calcule|résous|resous))|[,;]|$)",
+            question, flags=re.IGNORECASE,
+        )
+        if not match:
+            return
+        try:
+            x_symbol = sp.Symbol("x", real=True)
+            expr = sp.sympify(self.moteur._normaliser(match.group(1).strip()), locals={"x": x_symbol})
+            roots = sp.solve(sp.Eq(expr, 0), x_symbol)
+            real_roots = [float(sp.re(sp.N(root))) for root in roots
+                          if abs(float(sp.im(sp.N(root)))) < 1e-9]
+            xmin = min([-5.0] + [root-2 for root in real_roots])
+            xmax = max([5.0] + [root+2 for root in real_roots])
+            x_values = np.linspace(xmin, xmax, 800)
+            function = sp.lambdify(x_symbol, expr, modules=["numpy"])
+            y_values = np.asarray(function(x_values), dtype=float)
+            y_values = np.where(np.isfinite(y_values), y_values, np.nan)
+            self.assistant_ax.clear()
+            self.assistant_ax.plot(x_values, y_values, color=C["primary"], linewidth=2.2,
+                                   label=f"f(x) = {sp.sstr(expr)}")
+            self.assistant_ax.axhline(0, color="#334155", linewidth=.8)
+            self.assistant_ax.axvline(0, color="#334155", linewidth=.8)
+            if real_roots:
+                self.assistant_ax.scatter(real_roots, [0]*len(real_roots), color="#e11d48",
+                                          zorder=4, label="Zéros réels")
+            self.assistant_ax.set_xlabel("x")
+            self.assistant_ax.set_ylabel("f(x)")
+            self.assistant_ax.grid(True, alpha=.25)
+            self.assistant_ax.legend(loc="best", fontsize=8)
+            self.assistant_fig.tight_layout()
+            self.assistant_canvas.draw()
+            self.assistant_graph_frame.grid(row=3, column=0, sticky="ew", pady=(10, 0))
+        except Exception:
+            self.assistant_graph_frame.grid_forget()
 
     # ---------- Historique ----------
     def _onglet_historique(self):
