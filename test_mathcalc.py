@@ -129,6 +129,38 @@ class TestInterpreteur(unittest.TestCase):
         self.assertEqual(domain, "constante")
         self.assertIn("6.6743e-11", result)
 
+    def test_advanced_statistics_summary(self):
+        domain, result = self.run_query("stats 1 2 3 4 5")
+        self.assertEqual(domain, "stats")
+        self.assertIn("Variance échantillon", result)
+        self.assertIn("Q1 / Q2 / Q3 = 2 / 3 / 4", result)
+        self.assertIn("IC 95 %", result)
+
+    def test_advanced_probability_distributions(self):
+        cases = [
+            ("probabilité binomiale n=10 p=0.5 au plus 3", "0.171875"),
+            ("Poisson lambda 3 au plus 2", "0.42319"),
+            ("Hypergéométrique N=50 K=5 n=10 k=2", "0.209"),
+            ("Bayes 0.01 0.99 0.95", "16.6667 %"),
+            ("Normale entre -1 et 1 0 1", "0.682689"),
+        ]
+        for question, expected in cases:
+            with self.subTest(question=question):
+                domain, result = self.run_query(question)
+                self.assertIn(expected, result)
+
+    def test_advanced_trigonometry(self):
+        domain, result = self.run_query("simplifie sin(x)^2 + cos(x)^2")
+        self.assertEqual(domain, "trig")
+        self.assertIn("Résultat exact : 1", result)
+        domain, result = self.run_query("résous sin(x) = 1/2")
+        self.assertEqual(domain, "trig")
+        self.assertIn("pi/6", result)
+        self.assertIn("5*pi/6", result)
+        domain, result = self.run_query("cos(60°)")
+        self.assertEqual(domain, "trig")
+        self.assertIn("Résultat exact : 1/2", result)
+
     def test_unknown_question_is_not_guessed(self):
         self.assertEqual(self.nlp.interpreter("salut comment ça va")[0], None)
 

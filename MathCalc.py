@@ -14,6 +14,7 @@ import math
 import cmath
 import re
 import unicodedata
+from statistics import NormalDist
 import tkinter as tk
 from tkinter import ttk, messagebox, scrolledtext, font as tkfont
 from typing import Optional, List, Dict, Any, Union, Tuple
@@ -92,6 +93,16 @@ class InterpreteurNaturel:
         if basse.startswith("formule de") or basse.startswith("formule pour"):
             return ("reference", p, None)
 
+        # ---------- TRIGONOMÉTRIE ----------
+        if ("trigonom" in basse
+                or re.search(r"\b(?:sin|cos|tan|asin|acos|atan|cot|sec|csc)\s*\(", basse)
+                or re.search(r"\b(?:sin|cos|tan)\s+[-+]?\d", basse)
+                or any(term in basse for term in (
+                    "degrés en radians", "degres en radians",
+                    "radians en degrés", "radians en degres",
+                ))):
+            return ("trig", p, None)
+
         # ---------- ÉQUATIONS ----------
         if any(m in basse for m in ["équation", "equation", "résous", "resous", "résoudre", "resoudre", "trouve x", "trouver x"]):
             expr = self._extraire_equation(p)
@@ -118,18 +129,31 @@ class InterpreteurNaturel:
             return ("integrale", p, None)
 
         # ---------- STATISTIQUES ----------
-        if any(m in basse for m in ["moyenne", "moyenne de", "calcule la moyenne"]):
+        if (basse.startswith("stats")
+                or any(m in basse for m in ["moyenne", "moyenne de", "calcule la moyenne"])):
             expr = self._extraire_nombres(p)
             if expr:
                 return ("stats", f"stats {expr}", None)
-        if any(m in basse for m in ["variance", "variance de", "écart-type", "ecart-type", "statistiques", "statistiques de"]):
+        if any(m in basse for m in [
+            "variance", "variance de", "écart-type", "ecart-type", "statistiques",
+            "statistiques de", "quartile", "quantile", "coefficient de variation",
+            "asymétrie", "skewness", "kurtosis", "intervalle de confiance",
+        ]):
             expr = self._extraire_nombres(p)
             if expr:
                 return ("stats", f"stats {expr}", None)
         if any(m in basse for m in ["régression", "regression", "régression linéaire", "regression lineaire"]):
             return ("regression", p, None)
+        if any(m in basse for m in ["corrélation", "correlation", "spearman", "pearson"]):
+            return ("regression", p, None)
         if any(m in basse for m in ["binomiale", "binom", "loi binomiale", "probabilité binomiale", "probabilite binomiale"]):
             return ("binom", p, None)
+        if any(m in basse for m in ["poisson", "loi de poisson"]):
+            return ("poisson", p, None)
+        if any(m in basse for m in ["hypergéométrique", "hypergeometrique", "tirage sans remise"]):
+            return ("hypergeometrique", p, None)
+        if any(m in basse for m in ["bayes", "bayésien", "bayesien"]):
+            return ("bayes", p, None)
         if any(m in basse for m in ["normale", "loi normale", "gaussienne", "densité normale", "densite normale"]):
             return ("normale", p, None)
 
@@ -275,9 +299,11 @@ class InterpreteurNaturel:
 
     def _extraire_nombres(self, phrase: str) -> Optional[str]:
         """Extrait une liste de nombres d'une phrase."""
-        nombres = re.findall(r"-?\d+(?:\.\d+)?", phrase)
+        nombres = re.findall(
+            r"[-+]?(?:\d+(?:[.,]\d*)?|\.\d+)(?:[eE][-+]?\d+)?", phrase
+        )
         if nombres:
-            return " ".join(nombres)
+            return " ".join(value.replace(",", ".") for value in nombres)
         return None
 
     def executer(self, domaine: str, commande: str, params: Optional[dict] = None) -> str:
@@ -301,8 +327,16 @@ class InterpreteurNaturel:
                 return m.regression_lineaire(commande)
             elif domaine == "binom":
                 return m.probabilite_binomial(commande)
+            elif domaine == "poisson":
+                return m.probabilite_poisson(commande)
+            elif domaine == "hypergeometrique":
+                return m.probabilite_hypergeometrique(commande)
+            elif domaine == "bayes":
+                return m.probabilite_bayes(commande)
             elif domaine == "normale":
                 return m.probabilite_normale(commande)
+            elif domaine == "trig":
+                return m.trigonometrie(commande)
             elif domaine == "physique":
                 return m.physique_naturelle(commande)
             elif domaine == "physique_scenario":
@@ -766,6 +800,106 @@ class MoteurCalcul:
         self._enregistrer(entree, texte, res)
         return texte
 
+    def trigonometrie(self, entree: str) -> str:
+        """Simplification, évaluation exacte et résolution générale d’équations trigonométriques."""
+        if not HAS_SYMPY:
+            return "Le calcul trigonométrique formel nécessite SymPy."
+        q = entree.strip()
+        lower = q.lower()
+        if "degrés en radians" in lower or "degres en radians" in lower:
+            numbers = re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", q)
+            if not numbers:
+                return "Indiquez la mesure en degrés."
+            angle = sp.Rational(numbers[0]) * sp.pi / 180
+            return f"{numbers[0]}° = {sp.sstr(sp.simplify(angle))} rad."
+        if "radians en degrés" in lower or "radians en degres" in lower:
+            angle = re.search(r"([-+]?[\d.]+)\s*\*?\s*pi(?:\s*/\s*(\d+))?", lower)
+            if angle:
+                coefficient = float(angle.group(1))
+                denominator = float(angle.group(2) or 1)
+                degrees = coefficient * 180 / denominator
+            else:
+                numbers = re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", q)
+                if not numbers:
+                    return "Indiquez l’angle en radians."
+                degrees = math.degrees(float(numbers[0]))
+            return f"{q} = {self._fmt(degrees)}°."
+
+        if "=" in q:
+            left_text, right_text = q.split("=", 1)
+            left_text = re.sub(
+                r"(?i)^\s*(?:résous|resous|résoudre|resoudre|équation|equation)\s+",
+                "", left_text,
+            )
+            left_text, right_text = self._normaliser(left_text), self._normaliser(right_text)
+            x = sp.Symbol("x", real=True)
+            try:
+                lhs = sp.sympify(left_text, locals={"x": x})
+                rhs = sp.sympify(right_text, locals={"x": x})
+                variables = (lhs.free_symbols | rhs.free_symbols)
+                if len(variables) != 1:
+                    return "L’équation trigonométrique doit contenir une seule inconnue."
+                variable = next(iter(variables))
+                solutions = sp.solveset(sp.Eq(lhs, rhs), variable, domain=sp.S.Reals)
+                interval = re.search(
+                    r"\bentre\s+([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:\s*\*?\s*pi(?:/\d+)?)?)"
+                    r"\s+et\s+([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:\s*\*?\s*pi(?:/\d+)?)?)",
+                    lower,
+                )
+                if interval:
+                    bounds = []
+                    for value in interval.groups():
+                        value = value.replace(" ", "").replace("^", "**")
+                        bounds.append(sp.sympify(value, locals={"pi": sp.pi}))
+                    solutions = solutions.intersect(sp.Interval(bounds[0], bounds[1]))
+                return (
+                    f"Équation : {lhs} = {rhs}\n"
+                    "L’angle x est en radians ; les solutions périodiques sont conservées.\n"
+                    f"Ensemble des solutions : {sp.sstr(solutions)}"
+                )
+            except Exception as exc:
+                return f"Impossible de lire l’équation trigonométrique : {exc}"
+
+        expression = re.sub(
+            r"(?i)^\s*(?:simplifie|simplifier|réduis|reduis|développe|developpe|"
+            r"calcule|calculer|valeur exacte de|trigonométrie|trigonometrie)\s+",
+            "", q,
+        )
+        expression = re.sub(
+            r"\b(sin|cos|tan)\s+([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*°",
+            r"\1(\2°)", expression, flags=re.IGNORECASE,
+        )
+        expression = self._normaliser(expression.replace("²", "**2").replace("³", "**3"))
+        # En mode degrés, un argument numérique non marqué est interprété en degrés.
+        if self.mode_degres:
+            expression = re.sub(
+                r"\b(sin|cos|tan)\(\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*°?\s*\)",
+                lambda match: f"{match.group(1)}({match.group(2)}*pi/180)",
+                expression, flags=re.IGNORECASE,
+            )
+        expression = re.sub(r"\bcot\(", "1/tan(", expression, flags=re.IGNORECASE)
+        expression = re.sub(r"\bsec\(", "1/cos(", expression, flags=re.IGNORECASE)
+        expression = re.sub(r"\bcsc\(", "1/sin(", expression, flags=re.IGNORECASE)
+        try:
+            expr = sp.sympify(expression, locals={
+                "pi": sp.pi, "e": sp.E, "sin": sp.sin, "cos": sp.cos, "tan": sp.tan,
+                "asin": sp.asin, "acos": sp.acos, "atan": sp.atan,
+            })
+            if any(word in lower for word in ("développe", "developpe", "formule d’addition")):
+                result = sp.expand_trig(expr)
+                operation = "Développement trigonométrique"
+            else:
+                result = sp.trigsimp(expr)
+                operation = "Simplification trigonométrique"
+            numeric = sp.N(result)
+            return (
+                f"{operation}\nExpression : {sp.sstr(expr)}\n"
+                f"Résultat exact : {sp.sstr(result)}\n"
+                f"Valeur numérique : {sp.sstr(numeric)}"
+            )
+        except Exception as exc:
+            return f"Expression trigonométrique invalide : {exc}"
+
     # ------------------------------------------------------------------
     # Matrices
     # ------------------------------------------------------------------
@@ -835,7 +969,8 @@ class MoteurCalcul:
     # Statistiques
     # ------------------------------------------------------------------
     def statistiques(self, entree: str) -> str:
-        donnees = re.findall(r"-?\d+(?:\.\d+)?", entree)
+        donnees = re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?",
+                             entree, flags=re.IGNORECASE)
         if not donnees:
             return "Syntaxe : stats 1 2 3 4 5"
         x = [float(d) for d in donnees]
@@ -845,6 +980,28 @@ class MoteurCalcul:
         mediane = trie[n//2] if n % 2 else (trie[n//2-1] + trie[n//2]) / 2
         variance = sum((v - moyenne)**2 for v in x) / n
         ecart_type = math.sqrt(variance)
+        variance_echantillon = (
+            sum((v - moyenne)**2 for v in x) / (n - 1) if n > 1 else None
+        )
+        ecart_type_echantillon = math.sqrt(variance_echantillon) if variance_echantillon is not None else None
+
+        def quantile(probability):
+            position = (n - 1) * probability
+            low, high = math.floor(position), math.ceil(position)
+            return trie[low] + (trie[high] - trie[low]) * (position - low)
+
+        q1, q3 = quantile(.25), quantile(.75)
+        mad = sorted(abs(value - mediane) for value in x)
+        mad_value = (mad[n//2] if n % 2 else (mad[n//2-1] + mad[n//2])/2)
+        if variance > 0:
+            skewness = sum((value-moyenne)**3 for value in x) / (n * ecart_type**3)
+            excess_kurtosis = sum((value-moyenne)**4 for value in x) / (n * variance**2) - 3
+        else:
+            skewness = excess_kurtosis = 0.0
+        se = ecart_type_echantillon / math.sqrt(n) if n > 1 else None
+        ci = (moyenne - 1.96*se, moyenne + 1.96*se) if se is not None else None
+        lower_fence, upper_fence = q1 - 1.5*(q3-q1), q3 + 1.5*(q3-q1)
+        outliers = [value for value in x if value < lower_fence or value > upper_fence]
         mini, maxi = min(x), max(x)
         lignes = [
             f"Série : {x}", f"Effectif n = {n}", "",
@@ -852,6 +1009,17 @@ class MoteurCalcul:
             f"Médiane     = {self._fmt(mediane)}",
             f"Variance    = {self._fmt(variance)}",
             f"Écart-type  = {self._fmt(ecart_type)}",
+            f"Variance échantillon (n−1) = {self._fmt(variance_echantillon) if variance_echantillon is not None else 'non définie (n=1)'}",
+            f"Écart-type échantillon = {self._fmt(ecart_type_echantillon) if ecart_type_echantillon is not None else 'non défini (n=1)'}",
+            f"Q1 / Q2 / Q3 = {self._fmt(q1)} / {self._fmt(mediane)} / {self._fmt(q3)}",
+            f"IQR (Q3−Q1) = {self._fmt(q3-q1)}",
+            f"Écart absolu médian (MAD) = {self._fmt(mad_value)}",
+            f"Asymétrie (moment) = {self._fmt(skewness)}",
+            f"Excès de kurtosis = {self._fmt(excess_kurtosis)}",
+            f"Coefficient de variation = {self._fmt(ecart_type_echantillon/abs(moyenne)*100) if n > 1 and moyenne != 0 else 'non défini'} %",
+            f"Erreur standard de la moyenne = {self._fmt(se) if se is not None else 'non définie'}",
+            f"IC 95 % (approx. normale) = [{self._fmt(ci[0])}, {self._fmt(ci[1])}]" if ci else "IC 95 % : non défini (n=1)",
+            f"Valeurs atypiques (règle 1,5×IQR) = {outliers if outliers else 'aucune'}",
             f"Minimum     = {self._fmt(mini)}",
             f"Maximum     = {self._fmt(maxi)}",
             f"Étendue     = {self._fmt(maxi - mini)}",
@@ -877,13 +1045,38 @@ class MoteurCalcul:
         r_num = num
         r_den = math.sqrt(den * sum((Y[i]-my)**2 for i in range(n)))
         r = r_num/r_den if abs(r_den) > 1e-12 else 0
+        predicted = [a*xv+b for xv in X]
+        sse = sum((actual-estimate)**2 for actual, estimate in zip(Y, predicted))
+        rmse = math.sqrt(sse/n)
+
+        def ranks(values):
+            order = sorted(range(len(values)), key=lambda idx: values[idx])
+            result = [0.0] * len(values)
+            i = 0
+            while i < len(order):
+                j = i + 1
+                while j < len(order) and values[order[j]] == values[order[i]]:
+                    j += 1
+                rank = (i + 1 + j) / 2
+                for pos in range(i, j):
+                    result[order[pos]] = rank
+                i = j
+            return result
+        rx, ry = ranks(X), ranks(Y)
+        rxm, rym = sum(rx)/n, sum(ry)/n
+        rank_num = sum((rx[i]-rxm)*(ry[i]-rym) for i in range(n))
+        rank_den = math.sqrt(sum((v-rxm)**2 for v in rx)*sum((v-rym)**2 for v in ry))
+        spearman = rank_num/rank_den if rank_den else 0
         lignes = [
             "Régression linéaire : y = ax + b",
             f"Points : {list(zip(X,Y))}", "",
             f"a (pente) = {self._fmt(a)}",
             f"b (ordonnée à l'origine) = {self._fmt(b)}",
             f"r (corrélation) = {self._fmt(r)}",
+            f"ρ de Spearman = {self._fmt(spearman)}",
             f"R² = {self._fmt(r*r)}",
+            f"RMSE = {self._fmt(rmse)}",
+            f"Somme des carrés résiduels = {self._fmt(sse)}",
             "",
             f"✅ Résultat : y = {self._fmt(a)}x + {self._fmt(b)}",
         ]
@@ -892,35 +1085,194 @@ class MoteurCalcul:
         return texte
 
     def probabilite_binomial(self, entree: str) -> str:
-        nums = re.findall(r"\d+(?:\.\d+)?", entree)
-        if len(nums) < 3:
-            return "Syntaxe : binom n p k"
-        n, p, k = int(float(nums[0])), float(nums[1]), int(float(nums[2]))
+        q = entree.lower().replace(",", ".")
+        numbers = re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", q)
+        if len(numbers) < 3:
+            return "Indiquez n (essais), p (succès par essai) et k (succès demandés)."
+        n_match = re.search(r"\bn\s*=\s*(\d+)", q) or re.search(
+            r"\b(\d+)\s*(?:essais|tirages|lancers|tentatives)\b", q
+        )
+        p_match = re.search(r"\bp\s*=\s*(\d*\.?\d+)", q) or re.search(
+            r"probabilit[ée]\s+de\s+succ[èe]s\s*(?:est\s*)?(?:de\s*)?(\d*\.?\d+)", q
+        )
+        k_match = re.search(r"\b(?:au plus|au moins|exactement|k\s*=)\s*(\d+)", q)
+        interval_match = re.search(r"\bentre\s+(\d+)\s+et\s+(\d+)", q)
+        if n_match and p_match and interval_match:
+            n = int(n_match.group(1))
+            p = float(p_match.group(1))
+            k = int(interval_match.group(1))
+            interval_high = int(interval_match.group(2))
+        elif n_match and p_match and k_match:
+            n = int(n_match.group(1))
+            p = float(p_match.group(1))
+            k = int(k_match.group(1))
+            interval_high = None
+        else:
+            n, p, k = int(float(numbers[0])), float(numbers[1]), int(float(numbers[2]))
+            interval_high = int(float(numbers[3])) if "entre" in q and len(numbers) >= 4 else None
         if not (0 <= p <= 1) or not (0 <= k <= n):
             return "Paramètres invalides (0≤p≤1, 0≤k≤n)."
-        prob = math.comb(n, k) * (p ** k) * ((1 - p) ** (n - k))
-        lignes = [f"Loi binomiale B({n}, {p})",
-                  f"P(X = {k}) = C({n},{k}) × {p}^{k} × (1-{p})^({n}-{k})",
-                  f"= {math.comb(n,k)} × {self._fmt(p**k)} × {self._fmt((1-p)**(n-k))}",
-                  f"\n✅ Résultat : P(X={k}) = {self._fmt(prob)}"]
+        pmf = lambda i: math.comb(n, i) * p**i * (1-p)**(n-i)
+        low_words = ("au plus", "maximum", "inférieur", "≤")
+        high_words = ("au moins", "minimum", "supérieur", "≥")
+        if interval_high is not None:
+            low, high = k, interval_high
+            if low < 0 or high > n or low > high:
+                return "Pour l’intervalle binomial, il faut 0 ≤ borne basse ≤ borne haute ≤ n."
+            prob = sum(pmf(i) for i in range(low, high+1))
+            event = f"{low} ≤ X ≤ {high}"
+            explanation = f"P({event}) = Σ C(n,i)pⁱ(1−p)ⁿ⁻ⁱ, pour i de {low} à {high}"
+        elif any(word in q for word in low_words):
+            prob = sum(pmf(i) for i in range(k+1))
+            event = f"X ≤ {k}"
+            explanation = f"P({event}) = Σ P(X=i), i=0…{k}"
+        elif any(word in q for word in high_words):
+            prob = sum(pmf(i) for i in range(k, n+1))
+            event = f"X ≥ {k}"
+            explanation = f"P({event}) = Σ P(X=i), i={k}…{n}"
+        else:
+            prob = pmf(k)
+            event = f"X = {k}"
+            explanation = f"P({event}) = C({n},{k}) p^{k}(1−p)^{n-k}"
+        lignes = [f"Loi binomiale B(n={n}, p={p})",
+                  f"Événement : {event}",
+                  f"Formule : {explanation}",
+                  f"Calcul numérique : {self._fmt(prob)}",
+                  f"\nRésultat : P({event}) = {self._fmt(prob)} "
+                  f"({self._fmt(prob*100)} %)"]
         texte = "\n".join(lignes)
         self._enregistrer(entree, texte, f"P={prob}")
         return texte
 
+    def probabilite_poisson(self, entree: str) -> str:
+        numbers = re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", entree)
+        if len(numbers) < 2:
+            return "Indiquez λ (moyenne d’occurrences) et k (nombre d’occurrences)."
+        rate, k = float(numbers[0]), int(float(numbers[1]))
+        if rate < 0 or k < 0 or float(numbers[1]) != k:
+            return "La loi de Poisson exige λ ≥ 0 et un entier k ≥ 0."
+        pmf = lambda i: math.exp(-rate) * rate**i / math.factorial(i)
+        q = entree.lower()
+        if any(word in q for word in ("au plus", "maximum", "inférieur", "≤")):
+            prob = sum(pmf(i) for i in range(k+1))
+            event = f"X ≤ {k}"
+        elif any(word in q for word in ("au moins", "minimum", "supérieur", "≥")):
+            prob = 1 - sum(pmf(i) for i in range(k))
+            event = f"X ≥ {k}"
+        else:
+            prob = pmf(k)
+            event = f"X = {k}"
+        return (
+            f"Loi de Poisson, λ = {self._fmt(rate)}.\n"
+            f"P({event}) = " + (
+                f"Σ exp(−λ)λⁱ/i!, i=0…{k}" if "≤" in event else
+                f"1 − Σ P(X=i), i=0…{k-1}" if "≥" in event else
+                f"exp(−λ)λ^{k}/{k}!"
+            ) + f"\nRésultat : {self._fmt(prob)} ({self._fmt(prob*100)} %)"
+        )
+
+    def probabilite_hypergeometrique(self, entree: str) -> str:
+        numbers = re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", entree)
+        if len(numbers) < 4:
+            return "Indiquez N (population), K (succès dans la population), n (tirages), k (succès observés)."
+        N, K, draws, k = map(lambda value: int(float(value)), numbers[:4])
+        minimum = max(0, draws-(N-K)) if N > 0 else 0
+        if not (N > 0 and 0 <= K <= N and 0 <= draws <= N
+                and minimum <= k <= min(K, draws)):
+            return "Paramètres invalides : 0≤K≤N, 0≤n≤N et 0≤k≤min(K,n)."
+        pmf = lambda i: math.comb(K, i)*math.comb(N-K, draws-i)/math.comb(N, draws)
+        query = entree.lower()
+        if any(word in query for word in ("au plus", "maximum", "≤")):
+            probability = sum(pmf(i) for i in range(max(0, draws-(N-K)), k+1))
+            event = f"X ≤ {k}"
+        elif any(word in query for word in ("au moins", "minimum", "≥")):
+            probability = sum(pmf(i) for i in range(k, min(K, draws)+1))
+            event = f"X ≥ {k}"
+        else:
+            probability = pmf(k)
+            event = f"X = {k}"
+        return (
+            f"Loi hypergéométrique : N={N}, K={K}, n={draws} (tirage sans remise).\n"
+            f"P({event}) = C(K,k)·C(N−K,n−k)/C(N,n), avec somme si l’événement est cumulatif.\n"
+            f"Résultat : {self._fmt(probability)} ({self._fmt(probability*100)} %)"
+        )
+
+    def probabilite_bayes(self, entree: str) -> str:
+        numbers = re.findall(r"([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*(%)?", entree)
+        if len(numbers) < 3:
+            return (
+                "Indiquez la prévalence, la sensibilité et la spécificité "
+                "(ex. Bayes 0.01 0.99 0.95)."
+            )
+        values = [
+            float(value) / (100 if percent else 1)
+            for value, percent in numbers[:3]
+        ]
+        prior, sensitivity, specificity = values
+        if any(not 0 <= value <= 1 for value in (prior, sensitivity, specificity)):
+            return "Prévalence, sensibilité et spécificité doivent être entre 0 et 1."
+        query = entree.lower()
+        if "négatif" in query or "negatif" in query:
+            numerator = (1-sensitivity)*prior
+            denominator = numerator + specificity*(1-prior)
+            event = "maladie sachant un test négatif"
+        else:
+            numerator = sensitivity*prior
+            denominator = numerator + (1-specificity)*(1-prior)
+            event = "maladie sachant un test positif"
+        if denominator == 0:
+            return "Impossible : la probabilité de ce résultat de test est nulle."
+        posterior = numerator/denominator
+        return (
+            f"Bayes : prévalence={prior:g}, sensibilité={sensitivity:g}, spécificité={specificity:g}.\n"
+            f"P({event}) = P(test|maladie)·P(maladie) / P(test)\n"
+            f"Résultat : {self._fmt(posterior)} ({self._fmt(posterior*100)} %)"
+        )
+
     def probabilite_normale(self, entree: str) -> str:
-        nums = re.findall(r"-?\d+(?:\.\d+)?", entree)
+        nums = re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", entree)
+        is_standard = any(term in entree.lower() for term in (
+            "normale centrée réduite", "normale centree reduite", "standard normal",
+        ))
+        if is_standard and nums:
+            nums = [nums[0], "0", "1"]
         if len(nums) < 3:
-            return "Syntaxe : normale x mu sigma"
-        x, mu, sigma = float(nums[0]), float(nums[1]), float(nums[2])
+            return "Indiquez x, la moyenne μ et l’écart-type σ (σ > 0)."
+        q = entree.lower()
+        if "entre" in q and len(nums) >= 4:
+            a, b, mu, sigma = map(float, nums[:4])
+            if a > b:
+                return "La borne basse doit être inférieure à la borne haute."
+            if sigma <= 0:
+                return "σ doit être > 0."
+            cdf = lambda z: .5*(1+math.erf((z-mu)/(sigma*math.sqrt(2))))
+            prob = cdf(b) - cdf(a)
+            return (f"Loi normale N(μ={mu}, σ={sigma}).\n"
+                    f"P({a} ≤ X ≤ {b}) = Φ(({b}−μ)/σ) − Φ(({a}−μ)/σ)\n"
+                    f"Résultat : {self._fmt(prob)} ({self._fmt(prob*100)} %)")
+        if any(word in q for word in ("quantile", "percentile")):
+            probability, mu, sigma = map(float, nums[:3])
+            if not 0 < probability < 1 or sigma <= 0:
+                return "Le quantile exige 0 < p < 1 et σ > 0."
+            value = NormalDist(mu, sigma).inv_cdf(probability)
+            return f"Quantile normal : xₚ = μ + σΦ⁻¹(p) = {self._fmt(value)}."
+        x, mu, sigma = map(float, nums[:3])
         if sigma <= 0:
             return "σ doit être > 0."
         dens = (1/(sigma*math.sqrt(2*math.pi))) * math.exp(-0.5*((x-mu)/sigma)**2)
         z = (x-mu)/sigma
-        lignes = [f"Loi normale N({mu}, {sigma}²)",
-                  f"x = {x},  μ = {mu},  σ = {sigma}",
-                  f"z = (x - μ) / σ = {self._fmt(z)}",
-                  f"f(x) = 1/(σ√2π) × exp(-½((x-μ)/σ)²) = {self._fmt(dens)}",
-                  f"\n✅ Résultat : f({x}) = {self._fmt(dens)}"]
+        cdf = .5*(1+math.erf(z/math.sqrt(2)))
+        if any(word in q for word in ("au moins", "supérieur", "greater")):
+            probability = 1-cdf
+            event = f"P(X ≥ {x})"
+        else:
+            probability = cdf
+            event = f"P(X ≤ {x})"
+        lignes = [f"Loi normale N(μ={mu}, σ={sigma})",
+                  f"Standardisation : z = (x−μ)/σ = {self._fmt(z)}",
+                  f"Densité : f({x}) = {self._fmt(dens)}",
+                  f"Fonction de répartition : Φ(z) = {self._fmt(cdf)}",
+                  f"{event} = {self._fmt(probability)} ({self._fmt(probability*100)} %)"]
         texte = "\n".join(lignes)
         self._enregistrer(entree, texte, f"f={dens}")
         return texte
@@ -1645,6 +1997,7 @@ class MathCalcApp:
         self._onglet_langage_naturel()
         self._onglet_calcul_simple()
         self._onglet_calculatrice()
+        self._onglet_trigonometrie()
         self._onglet_graphique()
         self._onglet_statistiques()
         self._onglet_maths_avancees()
@@ -1881,6 +2234,50 @@ class MathCalcApp:
         self.resultat_calc.insert(tk.END, texte)
         self.status.config(text="Calcul terminé")
 
+    def _onglet_trigonometrie(self):
+        frame = self._creer_onglet("Trigonométrie", "∿")
+        intro = tk.Frame(frame, bg=C["surface"], highlightbackground=C["border"],
+                         highlightthickness=1)
+        intro.pack(fill=tk.X, padx=18, pady=(16, 8))
+        tk.Label(intro, text="Trigonométrie avancée", font=("Segoe UI", 16, "bold"),
+                 bg=C["surface"], fg=C["text"]).pack(anchor=tk.W, padx=16, pady=(12, 3))
+        tk.Label(intro, text="Angles en degrés pour les évaluations numériques ; équations symboliques en radians.",
+                 font=("Segoe UI", 10), bg=C["surface"], fg=C["text_m"]).pack(
+                     anchor=tk.W, padx=16, pady=(0, 12))
+        self.entree_trigo = self._ajouter_saisie(
+            frame, "Expression, identité ou équation :", "Ex. simplifie sin(x)^2 + cos(x)^2"
+        )
+        self.entree_trigo.bind("<Return>", lambda _event: self.executer_trigonometrie())
+        row = tk.Frame(frame, bg=C["bg"])
+        row.pack(fill=tk.X, padx=10)
+        self._ajouter_bouton(row, "Analyser", self.executer_trigonometrie, "∿", width=150)
+        examples = tk.LabelFrame(frame, text="Exemples", bg=C["bg"], fg=C["text"],
+                                 font=("Segoe UI", 10, "bold"))
+        examples.pack(fill=tk.X, padx=12, pady=6)
+        for label, query in (
+            ("Identité fondamentale", "simplifie sin(x)^2 + cos(x)^2"),
+            ("Équation périodique", "résous sin(x) = 1/2"),
+            ("Valeur exacte", "cos(60°)"),
+            ("Double angle", "développe sin(2*x)"),
+            ("Degrés → radians", "convertir 180 degrés en radians"),
+        ):
+            tk.Button(
+                examples, text=label, command=lambda q=query: self._lancer_trigo(q),
+                font=("Segoe UI", 9), bg=C["surface"], fg=C["text"], relief=tk.FLAT,
+                padx=10, pady=7, cursor="hand2", highlightbackground=C["border"],
+                highlightthickness=1,
+            ).pack(side=tk.LEFT, padx=4, pady=5)
+        self.resultat_trigo = self._ajouter_resultat(frame)
+
+    def _lancer_trigo(self, query: str):
+        self._remplir(self.entree_trigo, query)
+        self.executer_trigonometrie()
+
+    def executer_trigonometrie(self):
+        result = self.moteur.trigonometrie(self.entree_trigo.get())
+        self.resultat_trigo.delete("1.0", tk.END)
+        self.resultat_trigo.insert(tk.END, result)
+
     # ---------- Graphique ----------
     def _onglet_graphique(self):
         frame = self._creer_onglet("Graphiques", "📈")
@@ -1946,17 +2343,51 @@ class MathCalcApp:
     # ---------- Statistiques ----------
     def _onglet_statistiques(self):
         frame = self._creer_onglet("Statistiques", "📊")
-        self.entree_stats = self._ajouter_saisie(frame, "Données (espaces) :", "Ex: 1 2 3 4 5 6 7 8 9 10")
-        self._ajouter_bouton(frame, "Calculer les stats", self.executer_statistiques, "📈")
+        intro = tk.Label(frame, text="Descriptif complet : dispersion, quartiles, asymétrie, valeurs atypiques et IC 95 % approximatif.",
+                         bg=C["bg"], fg=C["text_m"], font=("Segoe UI", 10))
+        intro.pack(anchor=tk.W, padx=12, pady=(10, 2))
+        self.entree_stats = self._ajouter_saisie(frame, "Échantillon (séparé par espaces ou points-virgules) :",
+                                                 "Ex: 1 2 3 4 5 6 7 8 9 10")
+        self._ajouter_bouton(frame, "Analyse statistique complète", self.executer_statistiques, "📊",
+                             width=220)
         self.entree_reg = self._ajouter_saisie(frame, "Régression (x,y ; x,y ; ...) :", "Ex: 1,2 ; 2,4 ; 3,6")
         self._ajouter_bouton(frame, "Régression", self.executer_regression, "📉")
         fr = tk.Frame(frame, bg=C["bg"]); fr.pack(fill=tk.X, padx=10, pady=6)
-        self.entree_binom = self._ajouter_saisie(fr, "Binomiale (n p k) :", "Ex: 10 0.5 3")
+        self.entree_binom = self._ajouter_saisie(
+            fr, "Binomiale (n, p, k ; accepte aussi « au plus/au moins/entre ») :",
+            "Ex: n=10 p=0.5 au plus 3"
+        )
         self.entree_binom.pack(fill=tk.X, padx=10, pady=(0,8))
-        self._ajouter_bouton(fr, "P(X=k)", self.executer_binomiale, "🎲")
-        self.entree_norm = self._ajouter_saisie(fr, "Normale (x μ σ) :", "Ex: 1.5 0 1")
+        self._ajouter_bouton(fr, "Probabilité binomiale", self.executer_binomiale, "🎲",
+                             width=210)
+        self.entree_poisson = self._ajouter_saisie(
+            fr, "Poisson (λ, k ; exact, au plus ou au moins) :",
+            "Ex: Poisson λ=3 au plus 2"
+        )
+        self.entree_poisson.pack(fill=tk.X, padx=10, pady=(0,8))
+        self._ajouter_bouton(fr, "Probabilité de Poisson", self.executer_poisson, "λ",
+                             width=210)
+        self.entree_hyper = self._ajouter_saisie(
+            fr, "Hypergéométrique (N, K, n, k — sans remise) :",
+            "Ex: 50 5 10 au plus 2"
+        )
+        self.entree_hyper.pack(fill=tk.X, padx=10, pady=(0,8))
+        self._ajouter_bouton(fr, "Probabilité hypergéométrique", self.executer_hypergeometrique,
+                             "🎯", width=250)
+        self.entree_bayes = self._ajouter_saisie(
+            fr, "Bayes (prévalence, sensibilité, spécificité, proportions 0–1) :",
+            "Ex: Bayes 0.01 0.99 0.95"
+        )
+        self.entree_bayes.pack(fill=tk.X, padx=10, pady=(0,8))
+        self._ajouter_bouton(fr, "Calcul de Bayes", self.executer_bayes, "P",
+                             width=170)
+        self.entree_norm = self._ajouter_saisie(
+            fr, "Normale : (x μ σ), (entre a b μ σ), ou (quantile p μ σ) :",
+            "Ex: entre -1 1 0 1"
+        )
         self.entree_norm.pack(fill=tk.X, padx=10, pady=(0,8))
-        self._ajouter_bouton(fr, "f(x)", self.executer_normale, "🔔")
+        self._ajouter_bouton(fr, "Probabilité normale", self.executer_normale, "🔔",
+                             width=210)
         self.resultat_stats = self._ajouter_resultat(frame)
 
     def executer_statistiques(self):
@@ -1967,6 +2398,15 @@ class MathCalcApp:
         self.resultat_stats.delete("1.0", tk.END); self.resultat_stats.insert(tk.END, t)
     def executer_binomiale(self):
         t = self.moteur.probabilite_binomial(self.entree_binom.get())
+        self.resultat_stats.delete("1.0", tk.END); self.resultat_stats.insert(tk.END, t)
+    def executer_poisson(self):
+        t = self.moteur.probabilite_poisson(self.entree_poisson.get())
+        self.resultat_stats.delete("1.0", tk.END); self.resultat_stats.insert(tk.END, t)
+    def executer_hypergeometrique(self):
+        t = self.moteur.probabilite_hypergeometrique(self.entree_hyper.get())
+        self.resultat_stats.delete("1.0", tk.END); self.resultat_stats.insert(tk.END, t)
+    def executer_bayes(self):
+        t = self.moteur.probabilite_bayes(self.entree_bayes.get())
         self.resultat_stats.delete("1.0", tk.END); self.resultat_stats.insert(tk.END, t)
     def executer_normale(self):
         t = self.moteur.probabilite_normale(self.entree_norm.get())
