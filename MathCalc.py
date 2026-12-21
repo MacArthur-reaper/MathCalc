@@ -78,6 +78,14 @@ class InterpreteurNaturel:
                 and any(word in basse for word in ("accélère", "accelere", "accélération", "acceleration"))):
             return ("physique_scenario", p, None)
 
+        if (any(word in normalized_question for word in (
+                "boule", "bille", "urne", "sac", "tirage", "tirer"))
+                and any(color in normalized_question for color in (
+                    "bleu", "bleue", "rouge", "vert", "verte", "noir", "noire"))
+                and any(word in normalized_question for word in (
+                    "remplace", "remplacer", "probabilite", "pourcentage", "reste"))):
+            return ("urne", p, None)
+
         # Une même demande peut contenir plusieurs objectifs : calculer les
         # zéros d'une fonction et la tracer. Ce scénario doit rester atomique.
         if (any(m in basse for m in ["tracer", "graphique", "courbe"])
@@ -333,6 +341,8 @@ class InterpreteurNaturel:
                 return m.probabilite_hypergeometrique(commande)
             elif domaine == "bayes":
                 return m.probabilite_bayes(commande)
+            elif domaine == "urne":
+                return m.probabilite_urne(commande)
             elif domaine == "normale":
                 return m.probabilite_normale(commande)
             elif domaine == "trig":
@@ -1228,6 +1238,97 @@ class MoteurCalcul:
             f"P({event}) = P(test|maladie)·P(maladie) / P(test)\n"
             f"Résultat : {self._fmt(posterior)} ({self._fmt(posterior*100)} %)"
         )
+
+    def probabilite_urne(self, entree: str) -> str:
+        """Analyse un sac où les objets tirés sont retirés et remplacés par des objets blancs."""
+        text = unicodedata.normalize("NFD", entree.lower())
+        text = "".join(char for char in text if unicodedata.category(char) != "Mn")
+        total_match = re.search(
+            r"\b(?:contenant|contient|avec|sac de|urne de)\s*(\d+)\s*"
+            r"(?:boules?|billes?|objets?)?", text
+        )
+        if not total_match:
+            total_match = re.search(r"(\d+)\s*(?:boules?|billes?)\b", text)
+        if not total_match:
+            return "Précisez le nombre total initial de boules, par exemple : « sac de 100 boules »."
+        total = int(total_match.group(1))
+        if total <= 0:
+            return "Le nombre total de boules doit être positif."
+
+        colors = {
+            "rouges": (r"(\d+(?:[.,]\d+)?)\s*%\s*(?:sont\s*)?roug", "rouge"),
+            "vertes": (r"(\d+(?:[.,]\d+)?)\s*%\s*(?:sont\s*)?vert", "vert"),
+            "noires": (r"(\d+(?:[.,]\d+)?)\s*%\s*(?:sont\s*)?noir", "noir"),
+            "bleues": (r"(\d+(?:[.,]\d+)?)\s*%\s*(?:sont\s*)?bleu", "bleu"),
+        }
+        percentages = {}
+        for color, (pattern, _) in colors.items():
+            match = re.search(pattern, text)
+            if match:
+                percentages[color] = float(match.group(1).replace(",", "."))
+        target = "bleues" if re.search(r"\bbleu(?:e|es|s)?\b", text) else None
+        if not target:
+            return "Précisez la couleur recherchée (par exemple « tirer une boule bleue »)."
+        if target not in percentages:
+            specified = sum(percentages.values())
+            if specified > 100 + 1e-9:
+                return f"Les pourcentages fournis totalisent {specified:g} %, ce qui dépasse 100 %."
+            percentages[target] = 100 - specified
+            derived = True
+        else:
+            derived = False
+        if any(value < 0 or value > 100 for value in percentages.values()):
+            return "Chaque pourcentage doit être compris entre 0 % et 100 %."
+        total_percentage = sum(percentages.values())
+        if total_percentage > 100 + 1e-9:
+            return f"Les pourcentages fournis totalisent {total_percentage:g} %, ce qui dépasse 100 %."
+
+        blue_count_exact = total * percentages[target] / 100
+        if not math.isclose(blue_count_exact, round(blue_count_exact), abs_tol=1e-9):
+            count_line = (
+                f"Nombre théorique initial de boules bleues : {self._fmt(blue_count_exact)} "
+                f"(un nombre de boules entier imposerait un arrondi ou des pourcentages approximatifs)."
+            )
+            maximum = math.floor(blue_count_exact)
+        else:
+            maximum = int(round(blue_count_exact))
+            count_line = f"Nombre initial de boules bleues : {maximum}."
+        probability = percentages[target] / 100
+        replacement = bool(re.search(r"remplac\w*", text))
+        lines = [
+            f"Composition initiale : {total} boules.",
+            f"Pourcentages indiqués : " + ", ".join(
+                f"{name} {value:g} %" for name, value in percentages.items()
+            ) + ".",
+        ]
+        if derived:
+            lines.append(
+                f"Part bleue restante : 100 % − {self._fmt(sum(value for name, value in percentages.items() if name != target))} % "
+                f"= {self._fmt(percentages[target])} %."
+            )
+        lines.extend([
+            count_line,
+            f"Probabilité au premier tirage : {self._fmt(probability)} "
+            f"({self._fmt(probability*100)} %).",
+        ])
+        if replacement:
+            lines.append(
+                f"Comme chaque boule tirée est remplacée par une boule blanche, "
+                f"une boule bleue ne revient pas dans le sac : au maximum, on peut tirer "
+                f"{maximum} boule(s) bleue(s) au total (si l’on poursuit les tirages jusqu’à épuisement des couleurs initiales)."
+            )
+            lines.append(
+                "Le nombre de tirages n’étant pas précisé, on ne peut pas donner une probabilité "
+                "cumulée sur un nombre fixe de tirages. La probabilité d’obtenir du bleu au tirage suivant "
+                "dépend du contenu restant."
+            )
+        else:
+            lines.append(
+                "Sans remplacement, le maximum de tirages bleus distincts est le nombre initial de boules bleues."
+            )
+        answer = "\n".join(lines)
+        self._enregistrer(entree, answer, f"bleues initiales={blue_count_exact:g}")
+        return answer
 
     def probabilite_normale(self, entree: str) -> str:
         nums = re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", entree)

@@ -161,6 +161,21 @@ class TestInterpreteur(unittest.TestCase):
         self.assertEqual(domain, "trig")
         self.assertIn("Résultat exact : 1/2", result)
 
+    def test_urn_problem_with_white_replacement(self):
+        question = (
+            "détermine le nombre de fois qu'il est possible de tirer une boule bleue "
+            "dans un sac contenant 100 boules donc 23% sont rouge, 34% sont verte, "
+            "6% sont noir et le reste est bleu, après chaque tirage les boules sont "
+            "remplacées par des boules blanches"
+        )
+        domain, result = self.run_query(question)
+        self.assertEqual(domain, "urne")
+        self.assertIn("Part bleue restante", result)
+        self.assertIn("37 %", result)
+        self.assertIn("Nombre initial de boules bleues : 37", result)
+        self.assertIn("au maximum, on peut tirer 37 boule(s) bleue(s)", result)
+        self.assertIn("probabilité cumulée", result)
+
     def test_unknown_question_is_not_guessed(self):
         self.assertEqual(self.nlp.interpreter("salut comment ça va")[0], None)
 
