@@ -64,6 +64,15 @@ class InterpreteurNaturel:
         p = phrase.strip()
         basse = p.lower()
 
+        normalized_question = unicodedata.normalize("NFD", basse)
+        normalized_question = "".join(
+            char for char in normalized_question if unicodedata.category(char) != "Mn"
+        )
+        if ("vitesse" in normalized_question and "lumiere" in normalized_question
+                and any(word in normalized_question
+                        for word in ("accelere", "acceleration"))):
+            return ("physique_relativiste", p, None)
+
         if ("vitesse du son" in basse
                 and any(word in basse for word in ("accélère", "accelere", "accélération", "acceleration"))):
             return ("physique_scenario", p, None)
@@ -298,6 +307,8 @@ class InterpreteurNaturel:
                 return m.physique_naturelle(commande)
             elif domaine == "physique_scenario":
                 return m.scenario_vitesse_son(commande)
+            elif domaine == "physique_relativiste":
+                return m.scenario_vitesse_lumiere(commande)
             elif domaine == "reference":
                 return m.bibliotheque_reference(commande)
             elif domaine == "cinema":
@@ -1270,6 +1281,60 @@ class MoteurCalcul:
         )
         answer = "Problème interprété : accélération constante jusqu’à la vitesse du son.\n" + "\n".join(steps)
         self._enregistrer(question, answer, f"t={elapsed} s ; a/g={longitudinal_g} G")
+        return answer
+
+    def scenario_vitesse_lumiere(self, question: str) -> str:
+        """Vérifie un scénario d’accélération relativiste vers c sans extrapolation newtonienne."""
+        normalized = unicodedata.normalize("NFD", question.lower())
+        normalized = "".join(char for char in normalized
+                             if unicodedata.category(char) != "Mn").replace("’", "'")
+        number = r"([+-]?(?:\d+(?:[.,]\d*)?|\.\d+)(?:e[+-]?\d+)?)"
+        initial = re.search(
+            r"\b(?:v\s*1|vitesse\s+initiale|vitesse\s+de\s+depart)"
+            r"\s*(?:=|:|est\s+de|de)?\s*" + number + r"\s*(km/h|kmh|m/s)",
+            normalized,
+        )
+        if not initial:
+            return "Indiquez la vitesse initiale, par exemple « V1 = 30 km/h »."
+        v0 = self._vers_si(float(initial.group(1).replace(",", ".")),
+                           initial.group(2), "m/s")
+        acceleration_match = re.search(
+            r"(?:accelere|acceleration)[^0-9+-]*" + number
+            + r"\s*(m/s\^?2|m/s2)", normalized
+        )
+        if not acceleration_match:
+            return "Indiquez l’accélération en m/s² pour calculer le facteur G."
+        acceleration = float(acceleration_match.group(1).replace(",", "."))
+        if acceleration <= 0:
+            return "L’accélération doit être positive pour ce scénario."
+
+        c = CONSTANTES_SI["c"]["valeur"]
+        g0 = self.CONSTANTES["g"]
+        if v0 >= c:
+            return "La vitesse initiale doit être inférieure à c pour un objet massif."
+        gamma0 = 1 / math.sqrt(1 - (v0 / c) ** 2)
+        longitudinal_g = acceleration / g0
+        resultant_g = math.sqrt(1 + longitudinal_g**2)
+        newtonian_time = (c - v0) / acceleration
+        answer = "\n".join([
+            "Vérification relativiste : un objet ayant une masse ne peut pas atteindre c.",
+            f"1. Vitesse initiale : {initial.group(1)} {initial.group(2)} = {self._fmt(v0)} m/s.",
+            f"2. c = {c:g} m/s ; le facteur de Lorentz initial vaut γ₀ = {gamma0:.12g}.",
+            "3. À accélération propre finie, la vitesse s’approche de c asymptotiquement : "
+            "le temps pour atteindre exactement c est infini, il n’existe pas d’instant « à la fin ».",
+            f"4. En supposant que {self._fmt(acceleration)} m/s² est l’accélération propre ressentie, "
+            f"la charge longitudinale vaut a/g₀ = {self._fmt(longitudinal_g)} G au début "
+            "et reste la même pendant toute l’accélération.",
+            f"5. Si l’accélération est horizontale, la résultante incluant la pesanteur vaut "
+            f"√(1 + (a/g₀)²) = {self._fmt(resultant_g)} G.",
+            "Hypothèse : les 20 m/s² sont l’accélération propre mesurée à bord. "
+            "Si c’est l’accélération mesurée depuis la Terre, le facteur G ressenti varie "
+            "avec la vitesse relativiste et le référentiel doit être précisé.",
+            f"Contrôle : le calcul classique donnerait {self._fmt(newtonian_time)} s "
+            f"(≈ {self._fmt(newtonian_time/86400)} jours), mais cette extrapolation "
+            "est physiquement invalide car elle ferait atteindre c.",
+        ])
+        self._enregistrer(question, answer, "c non atteignable en temps fini")
         return answer
 
     def physique_cinematique(self, entree: str) -> str:

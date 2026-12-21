@@ -89,6 +89,17 @@ class TestInterpreteur(unittest.TestCase):
         self.assertIn("0.217162 G", result)
         self.assertIn("Hypothèse explicite", result)
 
+    def test_light_speed_problem_rejects_newtonian_reachability(self):
+        question = (
+            "V1=30km/h et accélère de 20m/s^2 jusqu'à atteindre la vitesse de la lumière, "
+            "quelle est la force G qu'il subit au début et à la fin"
+        )
+        domain, result = self.run_query(question)
+        self.assertEqual(domain, "physique_relativiste")
+        self.assertIn("temps pour atteindre exactement c est infini", result)
+        self.assertIn("2.039", result)
+        self.assertIn("physiquement invalide", result)
+
     def test_g_force_formula(self):
         domain, result = self.run_query(
             "Combien de G pour une accélération de 9.80665 m/s² ?"
