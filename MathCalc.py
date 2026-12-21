@@ -16,6 +16,7 @@ import re
 import tkinter as tk
 from tkinter import ttk, messagebox, scrolledtext, font as tkfont
 from typing import Optional, List, Dict, Any, Union, Tuple
+from bibliotheque_scientifique import CONSTANTES as CONSTANTES_SI, CONSTANTES_ALIAS, FORMULES
 
 # ---------------------------------------------------------------------------
 # Dépendances optionnelles
@@ -69,6 +70,14 @@ class InterpreteurNaturel:
                 and re.search(r"(?:f\s*\(\s*x\s*\)|y)\s*=", basse)):
             return ("fonction_analyse", p, None)
 
+        if any(mot in basse for mot in (
+            "bibliothèque", "bibliotheque", "liste des formules", "formules disponibles",
+            "constantes disponibles", "référentiel physique", "referentiel physique",
+        )):
+            return ("reference", p, None)
+        if basse.startswith("formule de") or basse.startswith("formule pour"):
+            return ("reference", p, None)
+
         # ---------- ÉQUATIONS ----------
         if any(m in basse for m in ["équation", "equation", "résous", "resous", "résoudre", "resoudre", "trouve x", "trouver x"]):
             expr = self._extraire_equation(p)
@@ -111,6 +120,8 @@ class InterpreteurNaturel:
             return ("normale", p, None)
 
         # ---------- PHYSIQUE - CINÉMATIQUE / DYNAMIQUE ----------
+        if any(any(mot in basse for mot in formule["mots"]) for formule in FORMULES.values()):
+            return ("physique", p, None)
         if any(m in basse for m in ["cinématique", "cinematique", "mouvement rectiligne", "mru", "mrua", "projectile", "pendule"]):
             return ("cinema", p, None)
         if any(m in basse for m in ["force", "poids", "énergie cinétique", "energie cinetique", "énergie potentielle", "energie potentielle",
@@ -263,6 +274,10 @@ class InterpreteurNaturel:
                 return m.probabilite_binomial(commande)
             elif domaine == "normale":
                 return m.probabilite_normale(commande)
+            elif domaine == "physique":
+                return m.physique_naturelle(commande)
+            elif domaine == "reference":
+                return m.bibliotheque_reference(commande)
             elif domaine == "cinema":
                 return m.physique_cinematique(commande)
             elif domaine == "dyn":
@@ -319,7 +334,7 @@ class InterpreteurNaturel:
             elif domaine == "conversion":
                 return m.convertir_unites(commande)
             elif domaine == "constante":
-                return m.constante_physique(commande)
+                return m.bibliotheque_reference(commande)
             elif domaine == "graphique":
                 return "Utilisez l'onglet Graphiques pour tracer f(x)."
             else:
@@ -402,11 +417,7 @@ C = {
 # ===========================================================================
 class MoteurCalcul:
     CONSTANTES: Dict[str, float] = {
-        "c": 299_792_458.0, "g": 9.80665, "G": 6.67430e-11,
-        "h": 6.62607015e-34, "hbar": 1.054571817e-34, "k": 1.380649e-23,
-        "e": 1.602176634e-19, "me": 9.1093837015e-31, "mp": 1.67262192369e-27,
-        "Na": 6.02214076e23, "R": 8.314462618, "epsilon0": 8.8541878128e-12,
-        "mu0": 1.25663706212e-6, "atm": 101325.0, "sigma": 5.670374419e-8,
+        **{key: data["valeur"] for key, data in CONSTANTES_SI.items()},
         "pi": math.pi, "euler": math.e,
     }
     UNITES_LONGUEUR = {"nm":1e-9,"µm":1e-6,"um":1e-6,"mm":1e-3,"cm":1e-2,"dm":1e-1,
@@ -879,6 +890,147 @@ class MoteurCalcul:
     # ------------------------------------------------------------------
     # Physique avancée
     # ------------------------------------------------------------------
+    def physique_naturelle(self, question: str) -> str:
+        """Résout une relation du référentiel à partir de valeurs nommées ou ordonnées."""
+        q = question.lower().replace("’", "'")
+        formule = next(
+            (f for f in FORMULES.values()
+             if any(mot in q for mot in f["mots"])),
+            None,
+        )
+        if formule is None:
+            return "Je n’ai pas identifié de loi physique. Précisez la grandeur cherchée (force, énergie, distance, onde…)."
+
+        number = r"([+-]?(?:\d+(?:[.,]\d*)?|\.\d+)(?:e[+-]?\d+)?)"
+        aliases = {
+            "m": ("masse",),
+            "v": ("vitesse", "rapidité"),
+            "a": ("accélération", "acceleration"),
+            "h": ("hauteur", "altitude"),
+            "t": ("durée", "duree", "temps", "pendant"),
+            "d": ("distance", "déplacement", "deplacement"),
+            "f": ("fréquence", "frequence"),
+            "lam": ("longueur d'onde", "longueur d’onde"),
+            "F": ("force",),
+            "W": ("travail",),
+            "U": ("tension",),
+            "I": ("courant", "intensité", "intensite"),
+            "R": ("résistance", "resistance"),
+            "c": ("capacité thermique massique",),
+            "deltaT": ("variation de température", "écart de température", "delta t"),
+        }
+        values: Dict[str, float] = {}
+        for symbol in formule["variables"]:
+            for alias in aliases.get(symbol, ()):
+                pattern = (
+                    r"(?<!\w)" + re.escape(alias) + r"(?!\w)"
+                    + r"\s*(?:(?:est|vaut)\s*)?(?:de\s*)?(?:=|:)?\s*" + number
+                )
+                found = re.search(pattern, q, flags=re.IGNORECASE)
+                if found:
+                    values[symbol] = float(found.group(1).replace(",", "."))
+                    break
+        # Les constantes connues ne sont jamais demandées à l’utilisateur.
+        if "g" in formule["variables"]:
+            values["g"] = self.CONSTANTES["g"]
+        if "c" in formule["variables"] and formule["nom"] == "Énergie potentielle de pesanteur":
+            values["c"] = self.CONSTANTES["g"]
+
+        # Complète les libellés avec les valeurs données dans le texte :
+        # « masse 2 kg allant à 3 m/s » n’emploie pas forcément le mot vitesse.
+        cleaned = re.sub(
+            r"\b(?:kg|g|km/h|m/s|m|cm|mm|s|sec|secondes?|hz|n|joules?|j|w|v|a|k)"
+            r"(?:\^?-?\d+)?\b", " ", q
+        )
+        raw = [float(value.replace(",", ".")) for value in
+               re.findall(number, cleaned, flags=re.IGNORECASE)]
+        for symbol in formule["variables"]:
+            if symbol == "g" or symbol in values:
+                continue
+            existing_index = next(
+                (i for i, value in enumerate(raw)
+                 if any(math.isclose(value, known, rel_tol=1e-12, abs_tol=1e-15)
+                        for known in values.values())),
+                None,
+            )
+            # Remove one copy of already-labelled values so they are not assigned twice.
+            if existing_index is not None:
+                raw.pop(existing_index)
+            if raw:
+                values[symbol] = raw.pop(0)
+
+        left, right = formule["equation"].split("=", 1)
+        output = left.strip()
+        needed = [s for s in formule["variables"] if s not in values]
+        if needed:
+            labels = ", ".join(
+                f"{formule['variables'][s][0]} ({formule['variables'][s][1]})"
+                for s in needed
+            )
+            return (
+                f"Loi : {formule['nom']} — {formule['equation']}\n"
+                f"Pour calculer {output}, il me manque : {labels}.\n"
+                "Ajoutez ces valeurs avec leurs unités."
+            )
+
+        # Toutes les grandeurs d’entrée sont connues : calculer l’output.
+        if not HAS_SYMPY:
+            return "SymPy est requis pour évaluer les formules physiques."
+        try:
+            symbols = {name: sp.Symbol(name) for name in [output, *formule["variables"]]}
+            rhs = sp.sympify(right, locals=symbols)
+            result = float(sp.N(rhs.subs({symbols[name]: value for name, value in values.items()})))
+            lines = [
+                f"{formule['nom']} — formule : {formule['equation']}",
+                "Données SI : " + ", ".join(f"{name} = {value:g}" for name, value in values.items()),
+                f"\nRésultat : {output} = {self._fmt(result)} {formule['unite']}",
+            ]
+            answer = "\n".join(lines)
+            self._enregistrer(question, answer, lines[-1])
+            return answer
+        except Exception as exc:
+            return f"Erreur de calcul physique : {exc}"
+
+    def bibliotheque_reference(self, question: str) -> str:
+        """Expose le même référentiel qui alimente les calculs."""
+        q = question.lower().replace("’", "'")
+        if "constante" in q or any(alias in q for alias in CONSTANTES_ALIAS):
+            raw = re.search(r"\bconstante\s+([A-Za-z][A-Za-z0-9_]*)", question)
+            requested = raw.group(1) if raw else ""
+            key = requested if requested in CONSTANTES_SI else requested.lower()
+            for alias, canonical in CONSTANTES_ALIAS.items():
+                if alias in q:
+                    key = canonical
+                    break
+            if key in CONSTANTES_SI:
+                item = CONSTANTES_SI[key]
+                return f"{item['nom']} ({item['symbole']})\nValeur SI : {item['valeur']:.12g} {item['unite']}"
+            rows = ["Constantes physiques disponibles (SI) :"]
+            rows.extend(
+                f"• {item['symbole']} — {item['nom']} : {item['valeur']:.8g} {item['unite']}"
+                for item in CONSTANTES_SI.values()
+            )
+            return "\n".join(rows)
+
+        matching = next(
+            (item for item in FORMULES.values()
+             if any(word in q for word in item["mots"])),
+            None,
+        )
+        if matching:
+            details = [f"{matching['nom']} : {matching['equation']}",
+                       f"Résultat exprimé en {matching['unite']}."]
+            details.extend(
+                f"• {label} : {symbol} ({unit})"
+                for symbol, (label, unit) in matching["variables"].items()
+            )
+            return "\n".join(details)
+        rows = ["Bibliothèque de formules physiques (unités SI) :"]
+        rows.extend(f"• {item['nom']} : {item['equation']} [{item['unite']}]"
+                    for item in FORMULES.values())
+        rows.append("\nExemple : « énergie cinétique, masse 2 kg, vitesse 3 m/s ».")
+        return "\n".join(rows)
+
     def physique_cinematique(self, entree: str) -> str:
         tokens = entree.split()
         if len(tokens) < 2:
@@ -1104,19 +1256,7 @@ class MoteurCalcul:
         return texte
 
     def constante_physique(self, entree: str) -> str:
-        m = re.search(r"constante\s+(\w+)", entree, re.IGNORECASE)
-        if not m:
-            noms = ", ".join(sorted(self.CONSTANTES.keys()))
-            return f"Constantes : {noms}\nSyntaxe : constante <nom>"
-        nom = m.group(1).lower()
-        if nom not in self.CONSTANTES:
-            return f"Constante '{nom}' inconnue."
-        valeur = self.CONSTANTES[nom]
-        lignes = [f"Constante : {nom}", f"  Valeur : {valeur}",
-                  f"\n✅ Résultat : {nom} = {self._fmt(valeur)}"]
-        texte = "\n".join(lignes)
-        self._enregistrer(entree, texte, f"{nom} = {valeur}")
-        return texte
+        return self.bibliotheque_reference(entree)
 
     def _extraire(self, entree: str, mots_cles: set) -> Optional[str]:
         basse = entree.lower()

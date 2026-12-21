@@ -33,7 +33,8 @@ class TestInterpreteur(unittest.TestCase):
         domain, _ = self.run_query("moyenne de 1 2 3 4 5")
         self.assertEqual(domain, "stats")
         domain, _ = self.run_query("énergie cinétique de masse 2 vitesse 3")
-        self.assertEqual(domain, "dyn")
+        self.assertEqual(domain, "physique")
+        self.assertIn("9 J", self.nlp.executer(domain, "énergie cinétique de masse 2 vitesse 3"))
 
     def test_combined_function_plot_and_roots(self):
         question = (
@@ -46,6 +47,32 @@ class TestInterpreteur(unittest.TestCase):
         self.assertIn("Résolution de f(x) = 0", result)
         self.assertIn("-1.46557", result)
         self.assertIn("graphique", result.lower())
+
+    def test_physics_uses_named_quantities_and_si_formula(self):
+        cases = [
+            ("Quelle est l’énergie cinétique d’une masse de 2 kg allant à 3 m/s ?", "9 J"),
+            ("Quelle force faut-il pour accélérer une masse de 5 kg à 2 m/s² ?", "10 N"),
+            ("Quelle distance parcourt un objet à vitesse 10 m/s pendant 5 secondes ?", "50 m"),
+        ]
+        for question, expected in cases:
+            with self.subTest(question=question):
+                domain, result = self.run_query(question)
+                self.assertEqual(domain, "physique")
+                self.assertIn(expected, result)
+
+    def test_physics_requests_missing_values_instead_of_guessing(self):
+        domain, result = self.run_query("calcule l’énergie cinétique d’une masse de 2 kg")
+        self.assertEqual(domain, "physique")
+        self.assertIn("vitesse", result.lower())
+        self.assertIn("il me manque", result.lower())
+
+    def test_reference_library_is_used_by_assistant(self):
+        domain, result = self.run_query("formule de l’énergie cinétique")
+        self.assertEqual(domain, "reference")
+        self.assertIn("Ec = m*v**2/2", result)
+        domain, result = self.run_query("constante G")
+        self.assertEqual(domain, "constante")
+        self.assertIn("6.6743e-11", result)
 
     def test_unknown_question_is_not_guessed(self):
         self.assertEqual(self.nlp.interpreter("salut comment ça va")[0], None)
