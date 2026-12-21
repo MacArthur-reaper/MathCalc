@@ -62,13 +62,6 @@ class InterpreteurNaturel:
         p = phrase.strip()
         basse = p.lower()
 
-        # ---------- CALCUL SIMPLE ----------
-        if any(m in basse for m in ["combien font", "combien fait", "calcule", "calculer", "fais le calcul"]):
-            expr = self._extraire_expression_math(p)
-            if expr:
-                return ("calcul", expr, None)
-            return ("calcul", p, None)
-
         # ---------- ÉQUATIONS ----------
         if any(m in basse for m in ["équation", "equation", "résous", "resous", "résoudre", "resoudre", "trouve x", "trouver x"]):
             expr = self._extraire_equation(p)
@@ -142,6 +135,11 @@ class InterpreteurNaturel:
                                     "constante de gravitation", "nombre d'avogadro"]):
             return ("constante", p, None)
 
+        # Intention générique en dernier : les domaines spécialisés passent avant.
+        if any(m in basse for m in ["combien font", "combien fait", "calcule", "calculer", "fais le calcul"]):
+            expr = self._extraire_expression_math(p)
+            return ("calcul", expr or p, None)
+
         # ---------- GRAPHIQUE ----------
         if any(m in basse for m in ["tracer", "graphique", "courbe", "dessiner", "tracer la courbe", "représentation graphique"]):
             return ("graphique", p, None)
@@ -153,7 +151,8 @@ class InterpreteurNaturel:
     # ------------------------------------------------------------------
     def _extraire_expression_math(self, phrase: str) -> Optional[str]:
         """Tente d'extraire une expression mathématique d'une phrase naturelle."""
-        basse = phrase.lower()
+        basse = phrase.lower().replace("×", "*").replace("÷", "/").replace("−", "-")
+        basse = basse.replace(",", ".")
         # Mots à supprimer (commandes en français)
         stopwords = [
             "combien font", "combien fait", "calcule", "calculer", "fais le calcul",
@@ -165,10 +164,12 @@ class InterpreteurNaturel:
             "de", "à", "a", "et", "avec", "sur", "dans",
         ]
         expr = basse
-        for s in stopwords:
-            expr = expr.replace(s, " ")
+        for s in sorted(stopwords, key=len, reverse=True):
+            expr = re.sub(r"(?<![a-z])" + re.escape(s) + r"(?![a-z])", " ", expr)
         # Garder uniquement caractères mathématiques
-        expr = re.sub(r"[^\d\+\-\*\/\^\.\,\s\(\)xyzabcxyz]", " ", expr)
+        expr = re.sub(r"[^\d\+\-\*\/\^\.\s\(\)a-z]", " ", expr)
+        expr = re.sub(r"(?<=\d)\s+(?=\d)", " + ", expr)
+        expr = re.sub(r"(\d)\s*([a-z])", r"\1*\2", expr)
         expr = re.sub(r"\s+", " ", expr).strip()
         if not expr:
             return None
@@ -1087,10 +1088,14 @@ class MoteurCalcul:
 class MathCalcApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("MathCalc - Calculatrice Scientifique")
+        self.root.title("MathCalc | Calcul scientifique & physique")
         self.root.geometry("1250x820")
         self.root.minsize(1000, 700)
         self.root.configure(bg=C["bg"])
+        try:
+            self.root.iconbitmap("mathcalc.ico")
+        except tk.TclError:
+            pass
 
         self.moteur = MoteurCalcul()
         self.nlp = InterpreteurNaturel(self.moteur)
