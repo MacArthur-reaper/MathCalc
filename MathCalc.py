@@ -154,9 +154,12 @@ class InterpreteurNaturel:
             return ("constante", p, None)
 
         # Intention générique en dernier : les domaines spécialisés passent avant.
-        if any(m in basse for m in ["combien font", "combien fait", "calcule", "calculer", "fais le calcul"]):
+        if (any(m in basse for m in ["combien font", "combien fait", "calcule", "calculer", "fais le calcul"])
+                or "racine carrée" in basse or "racine carree" in basse):
             expr = self._extraire_expression_math(p)
             return ("calcul", expr or p, None)
+        if re.fullmatch(r"[\d\s.+\-*/^()×÷,]+", p):
+            return ("calcul", self._extraire_expression_math(p) or p, None)
 
         # ---------- GRAPHIQUE ----------
         if any(m in basse for m in ["tracer", "graphique", "courbe", "dessiner", "tracer la courbe", "représentation graphique"]):
@@ -171,6 +174,16 @@ class InterpreteurNaturel:
         """Tente d'extraire une expression mathématique d'une phrase naturelle."""
         basse = phrase.lower().replace("×", "*").replace("÷", "/").replace("−", "-")
         basse = basse.replace(",", ".")
+        basse = re.sub(
+            r"racine\s+carr(?:ée|ee)\s+de\s*(\d+(?:\.\d+)?|\([^)]+\))",
+            r"sqrt(\1)", basse,
+        )
+        for words, symbol in (
+            (r"\b(?:multiplié|multiplie)\s+par\b|\bfois\b", "*"),
+            (r"\bdivisé\s+par\b|\bdivise\s+par\b", "/"),
+            (r"\bplus\b", "+"), (r"\bmoins\b", "-"),
+        ):
+            basse = re.sub(words, symbol, basse)
         # Mots à supprimer (commandes en français)
         stopwords = [
             "combien font", "combien fait", "calcule", "calculer", "fais le calcul",
@@ -178,7 +191,8 @@ class InterpreteurNaturel:
             "intégrale de", "integrale de", "intégrer", "integrer",
             "résous", "resous", "résoudre", "resoudre", "trouve x", "trouver x",
             "équation", "equation", "pour", "le", "la", "les", "de", "du", "un", "une",
-            "que", "est", "egal", "égale", "égaux", "égale à", "égale a",
+            "que", "quelle", "quelles", "quel", "quels", "est", "donne",
+            "egal", "égale", "égaux", "égale à", "égale a",
             "de", "à", "a", "et", "avec", "sur", "dans",
         ]
         expr = basse
@@ -397,17 +411,17 @@ class InterpreteurNaturel:
 # PALETTE MODERNE ET LUMINEUSE (accessible enfants + adultes)
 # ===========================================================================
 C = {
-    "bg":        "#f8fafc",
+    "bg":        "#f3f6fb",
     "surface":   "#ffffff",
-    "primary":   "#2563eb",   # bleu vif professionnel
-    "primary_d": "#1d4ed8",
-    "secondary": "#06b6d4",   # cyan
-    "accent":    "#10b981",   # vert
+    "primary":   "#3346a8",   # indigo sobre, contraste élevé
+    "primary_d": "#26357f",
+    "secondary": "#0f9d8a",   # accent sarcelle
+    "accent":    "#0f9d8a",
     "warn":      "#f59e0b",   # orange
     "danger":    "#ef4444",   # rouge
-    "text":      "#111827",
-    "text_m":    "#6b7280",
-    "border":    "#e5e7eb",
+    "text":      "#162238",
+    "text_m":    "#64748b",
+    "border":    "#d9e2ef",
     "card":      "#f1f5f9",
     "success":   "#22c55e",
 }
@@ -902,6 +916,7 @@ class MoteurCalcul:
             return "Je n’ai pas identifié de loi physique. Précisez la grandeur cherchée (force, énergie, distance, onde…)."
 
         number = r"([+-]?(?:\d+(?:[.,]\d*)?|\.\d+)(?:e[+-]?\d+)?)"
+        unit_re = r"(kg|mg|g|t|km/h|cm/s|m/s(?:\^2|²)?|km|cm|mm|m|min|ms|h|s|sec|secondes?|khz|hz|kn|n|kj|j|kw|w|kv|v|ma|a|k|°c)"
         aliases = {
             "m": ("masse",),
             "v": ("vitesse", "rapidité"),
@@ -919,16 +934,29 @@ class MoteurCalcul:
             "c": ("capacité thermique massique",),
             "deltaT": ("variation de température", "écart de température", "delta t"),
         }
+        output_aliases = {
+            "P": ("poids",), "F": ("force",),
+            "Ec": ("énergie cinétique", "energie cinetique"),
+            "Ep": ("énergie potentielle", "energie potentielle"),
+            "d": ("distance parcourue", "distance"), "W": ("travail",),
+            "Q": ("chaleur", "énergie thermique", "energie thermique"),
+            "E": ("énergie électrique", "energie electrique"),
+        }
         values: Dict[str, float] = {}
+        consumed_ranges = []
         for symbol in formule["variables"]:
             for alias in aliases.get(symbol, ()):
                 pattern = (
                     r"(?<!\w)" + re.escape(alias) + r"(?!\w)"
-                    + r"\s*(?:(?:est|vaut)\s*)?(?:de\s*)?(?:=|:)?\s*" + number
+                    + r"\s*(?:(?:est|vaut)\s*)?(?:de\s*)?(?:=|:)?\s*"
+                    + number + r"\s*(" + unit_re + r")?(?!\w)"
                 )
                 found = re.search(pattern, q, flags=re.IGNORECASE)
                 if found:
-                    values[symbol] = float(found.group(1).replace(",", "."))
+                    value = float(found.group(1).replace(",", "."))
+                    unit = found.group(2)
+                    values[symbol] = self._vers_si(value, unit, formule["variables"][symbol][1])
+                    consumed_ranges.append((found.start(1), found.end(2) if unit else found.end(1)))
                     break
         # Les constantes connues ne sont jamais demandées à l’utilisateur.
         if "g" in formule["variables"]:
@@ -936,33 +964,109 @@ class MoteurCalcul:
         if "c" in formule["variables"] and formule["nom"] == "Énergie potentielle de pesanteur":
             values["c"] = self.CONSTANTES["g"]
 
+        output = formule["equation"].split("=", 1)[0].strip()
+        output_value = None
+        for alias in output_aliases.get(output, ()):
+            pattern = (
+                r"(?<!\w)" + re.escape(alias) + r"(?!\w)"
+                + r"\s*(?:(?:est|vaut)\s*)?(?:de\s*)?(?:=|:)?\s*"
+                + number + r"\s*(" + unit_re + r")?(?!\w)"
+            )
+            found = re.search(pattern, q, flags=re.IGNORECASE)
+            if found:
+                output_value = self._vers_si(
+                    float(found.group(1).replace(",", ".")), found.group(2),
+                    formule["unite"],
+                )
+                consumed_ranges.append(
+                    (found.start(1), found.end(2) if found.group(2) else found.end(1))
+                )
+                break
+        interrogative = any(word in q for word in (
+            "quelle", "quel", "combien", "trouve", "détermine", "determine",
+            "calcule", "isole", "cherche",
+        ))
+        requested = next(
+            (symbol for symbol in formule["variables"] if interrogative
+             and any(re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", q)
+                     for name in aliases.get(symbol, ()))),
+            None,
+        )
+
         # Complète les libellés avec les valeurs données dans le texte :
         # « masse 2 kg allant à 3 m/s » n’emploie pas forcément le mot vitesse.
-        cleaned = re.sub(
-            r"\b(?:kg|g|km/h|m/s|m|cm|mm|s|sec|secondes?|hz|n|joules?|j|w|v|a|k)"
-            r"(?:\^?-?\d+)?\b", " ", q
-        )
-        raw = [float(value.replace(",", ".")) for value in
-               re.findall(number, cleaned, flags=re.IGNORECASE)]
+        raw_matches = list(re.finditer(
+            number + r"\s*(" + unit_re + r")?(?!\w)", q, re.IGNORECASE
+        ))
+        raw = [
+            (float(found.group(1).replace(",", ".")), found.group(2))
+            for found in raw_matches
+            if not any(start <= found.start(1) < end for start, end in consumed_ranges)
+        ]
         for symbol in formule["variables"]:
             if symbol == "g" or symbol in values:
                 continue
-            existing_index = next(
-                (i for i, value in enumerate(raw)
-                 if any(math.isclose(value, known, rel_tol=1e-12, abs_tol=1e-15)
-                        for known in values.values())),
-                None,
-            )
-            # Remove one copy of already-labelled values so they are not assigned twice.
-            if existing_index is not None:
-                raw.pop(existing_index)
             if raw:
-                values[symbol] = raw.pop(0)
+                value, unit = raw.pop(0)
+                values[symbol] = self._vers_si(value, unit, formule["variables"][symbol][1])
 
         left, right = formule["equation"].split("=", 1)
         output = left.strip()
+        if output_value is not None:
+            values[output] = output_value
         needed = [s for s in formule["variables"] if s not in values]
+        if output_value is not None and len(needed) == 1:
+            target = requested if requested in needed else needed[0]
+            if not HAS_SYMPY:
+                return "SymPy est requis pour isoler cette grandeur."
+            try:
+                symbols = {name: sp.Symbol(name) for name in [output, *formule["variables"]]}
+                rhs = sp.sympify(right, locals=symbols)
+                known = {symbols[name]: value for name, value in values.items()
+                         if name in symbols and name != target}
+                solutions = sp.solve(
+                    sp.Eq(symbols[output], rhs).subs(known), symbols[target]
+                )
+                if not solutions:
+                    return f"Aucune solution pour {target} avec ces valeurs."
+                physical_candidates = []
+                for candidate in solutions:
+                    numeric = complex(sp.N(candidate))
+                    if abs(numeric.imag) < 1e-10:
+                        physical_candidates.append((numeric.real, candidate))
+                if not physical_candidates:
+                    return f"La grandeur demandée n’a pas de solution réelle : {solutions}."
+                if target in {"m", "v", "t", "h", "d", "f", "lam"}:
+                    nonnegative = [pair for pair in physical_candidates if pair[0] >= 0]
+                    if nonnegative:
+                        physical_candidates = nonnegative
+                target_numeric, exact_solution = physical_candidates[0]
+                solution = sp.N(exact_solution)
+                target_value = target_numeric
+                target_label, target_unit = formule["variables"][target]
+                detail = " ; ".join(
+                    f"{key} = {self._fmt(value)}"
+                    for key, value in values.items() if key != target
+                )
+                answer = (
+                    f"On isole {target_label} dans {formule['equation']}.\n"
+                    f"Données : {detail}\n"
+                    f"Étape : {target} = {sp.sstr(exact_solution)}\n"
+                    f"Résultat : {target} = {self._fmt(target_value)} {target_unit}"
+                )
+                self._enregistrer(question, answer, answer.splitlines()[-1])
+                return answer
+            except Exception as exc:
+                return f"Impossible d’isoler l’inconnue : {exc}"
         if needed:
+            if requested and requested in needed and output_value is None:
+                output_label = output_aliases.get(output, (output,))[0]
+                missing_labels = [f"{output_label} ({formule['unite']})"]
+                missing_labels.extend(
+                    f"{formule['variables'][s][0]} ({formule['variables'][s][1]})"
+                    for s in needed if s != requested
+                )
+                return f"Pour déterminer {aliases[requested][0]}, il faut : {', '.join(missing_labels)}."
             labels = ", ".join(
                 f"{formule['variables'][s][0]} ({formule['variables'][s][1]})"
                 for s in needed
@@ -979,17 +1083,54 @@ class MoteurCalcul:
         try:
             symbols = {name: sp.Symbol(name) for name in [output, *formule["variables"]]}
             rhs = sp.sympify(right, locals=symbols)
-            result = float(sp.N(rhs.subs({symbols[name]: value for name, value in values.items()})))
+            substitutions = {symbols[name]: value for name, value in values.items()}
+            result = float(sp.N(rhs.subs(substitutions)))
+            substitution_text = right
+            for name, value in sorted(values.items(), key=lambda pair: -len(pair[0])):
+                substitution_text = re.sub(
+                    r"\b" + re.escape(name) + r"\b", f"{value:g}", substitution_text
+                )
+            substitution_text = (substitution_text.replace("**", "^")
+                                 .replace("*", " × ").replace("/", " ÷ "))
+            substitution_text = re.sub(r"\s+", " ", substitution_text).strip()
             lines = [
-                f"{formule['nom']} — formule : {formule['equation']}",
-                "Données SI : " + ", ".join(f"{name} = {value:g}" for name, value in values.items()),
-                f"\nRésultat : {output} = {self._fmt(result)} {formule['unite']}",
+                f"1. Relation : {formule['equation']}",
+                "2. Valeurs utilisées (SI) : "
+                + ", ".join(f"{name} = {value:g}" for name, value in values.items()),
+                f"3. Substitution : {output} = {substitution_text}",
+                f"4. Calcul : {output} = {self._fmt(result)} {formule['unite']}",
             ]
             answer = "\n".join(lines)
             self._enregistrer(question, answer, lines[-1])
             return answer
         except Exception as exc:
             return f"Erreur de calcul physique : {exc}"
+
+    @staticmethod
+    def _vers_si(value: float, unit: Optional[str], target: str) -> float:
+        """Convertit les unités usuelles de saisie vers l’unité SI de la formule."""
+        if not unit:
+            return value
+        unit = unit.lower().replace("²", "^2")
+        conversions = {
+            "kg": {"kg": 1, "g": .001, "mg": 1e-6, "t": 1000},
+            "m": {"m": 1, "km": 1000, "cm": .01, "mm": .001},
+            "m/s": {"m/s": 1, "km/h": 1/3.6, "cm/s": .01},
+            "m/s²": {"m/s^2": 1, "m/s^2": 1},
+            "s": {"s": 1, "sec": 1, "seconde": 1, "secondes": 1,
+                  "ms": .001, "min": 60, "h": 3600},
+            "Hz": {"hz": 1, "khz": 1000},
+            "N": {"n": 1, "kn": 1000},
+            "J": {"j": 1, "kj": 1000},
+            "W": {"w": 1, "kw": 1000},
+            "V": {"v": 1, "kv": 1000},
+            "A": {"a": 1, "ma": .001},
+            "K": {"k": 1, "°c": 1},
+        }
+        factors = conversions.get(target)
+        if factors is None or unit not in factors:
+            raise ValueError(f"unité « {unit} » incompatible avec une valeur attendue en {target}")
+        return value * factors[unit]
 
     def bibliotheque_reference(self, question: str) -> str:
         """Expose le même référentiel qui alimente les calculs."""
@@ -1311,22 +1452,28 @@ class MathCalcApp:
         style.configure("TNotebook", background=C["bg"], borderwidth=0)
         style.configure("TNotebook.Tab",
                         background=C["surface"], foreground=C["text_m"],
-                        padding=[20, 10], font=("Segoe UI", 10, "bold"))
+                        padding=[17, 11], font=("Segoe UI", 10, "bold"),
+                        borderwidth=0)
         style.map("TNotebook.Tab",
                   background=[("selected", C["primary"])],
-                  foreground=[("selected", "#ffffff")])
+                  foreground=[("selected", "#ffffff")],
+                  padding=[("selected", [19, 12])])
+        style.configure("TEntry", padding=9, fieldbackground="#ffffff",
+                        foreground=C["text"], bordercolor=C["border"])
 
     def _construire_interface(self):
         # En-tête
-        header = tk.Frame(self.root, bg=C["primary"], height=72)
+        header = tk.Frame(self.root, bg="#17233e", height=78)
         header.pack(fill=tk.X); header.pack_propagate(False)
         tk.Label(header, text="🧮 MathCalc", font=("Segoe UI", 22, "bold"),
-                 bg=C["primary"], fg="#ffffff").pack(side=tk.LEFT, padx=20, pady=12)
+                 bg="#17233e", fg="#ffffff").pack(side=tk.LEFT, padx=24, pady=13)
         tk.Label(header, text="Calculatrice Scientifique • Mathématiques • Physique • Statistiques",
-                 font=("Segoe UI", 10), bg=C["primary"], fg="#c7d2fe").pack(side=tk.LEFT, padx=(0,20), pady=12)
+                 font=("Segoe UI", 10), bg="#17233e", fg="#c7d2fe").pack(side=tk.LEFT, padx=(0,20), pady=12)
+        tk.Frame(self.root, bg=C["secondary"], height=3).pack(fill=tk.X)
 
         self.notebook = ttk.Notebook(self.root)
-        self.notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+        self.notebook.pack(fill=tk.BOTH, expand=True, padx=18, pady=14)
+        self.root.bind("<Control-Return>", lambda _event: self.executer_nlp())
 
         # L'assistant est le point d'entrée par défaut : l'utilisateur formule
         # son besoin, l'interpréteur sélectionne le moteur adapté.
@@ -1794,13 +1941,14 @@ class MathCalcApp:
         content.grid(row=2, column=0, sticky="nsew", padx=34, pady=(0, 24))
         content.columnconfigure(0, weight=1)
         content.rowconfigure(2, weight=1)
-        tk.Label(content, text="ESSAYEZ UNE QUESTION", font=("Segoe UI", 9, "bold"),
+        tk.Label(content, text="EXEMPLES — cliquez pour lancer une résolution",
+                 font=("Segoe UI", 9, "bold"),
                  bg=C["bg"], fg=C["text_m"]).grid(row=0, column=0, sticky="w", pady=(0, 8))
         examples = tk.Frame(content, bg=C["bg"])
         examples.grid(row=1, column=0, sticky="ew", pady=(0, 8))
         for question in ("Résous 2x + 5 = 15", "Dérivée de x^2 + 3x",
-                         "Moyenne de 1 2 3 4 5", "Énergie cinétique masse 2 vitesse 3",
-                         "Convertir 100 cm en m"):
+                         "Moyenne de 1 2 3 4 5", "Masse 2 kg, vitesse 3 m/s : énergie cinétique ?",
+                         "Distance à 10 m/s pendant 5 s ?"):
             tk.Button(examples, text=question,
                       command=lambda q=question: self._soumettre_exemple(q),
                       font=("Segoe UI", 9), bg=C["surface"], fg=C["text"],
@@ -1812,13 +1960,32 @@ class MathCalcApp:
         result_card.grid(row=2, column=0, sticky="nsew")
         result_card.rowconfigure(1, weight=1)
         result_card.columnconfigure(0, weight=1)
-        tk.Label(result_card, text="RÉSOLUTION", font=("Segoe UI", 9, "bold"),
-                 bg=C["surface"], fg=C["text_m"]).grid(row=0, column=0, sticky="w", padx=14, pady=10)
+        result_header = tk.Frame(result_card, bg=C["surface"])
+        result_header.grid(row=0, column=0, sticky="ew", padx=14, pady=9)
+        result_header.columnconfigure(0, weight=1)
+        tk.Label(result_header, text="CONVERSATION DE RÉSOLUTION",
+                 font=("Segoe UI", 9, "bold"), bg=C["surface"],
+                 fg=C["text_m"]).grid(row=0, column=0, sticky="w")
+        tk.Button(result_header, text="Effacer la conversation",
+                  command=self.effacer_conversation, font=("Segoe UI", 9),
+                  bg=C["surface"], fg=C["primary"], relief=tk.FLAT,
+                  cursor="hand2").grid(row=0, column=1, sticky="e")
         self.resultat_nlp = scrolledtext.ScrolledText(
             result_card, wrap=tk.WORD, font=("Segoe UI", 11), height=12,
             bg=C["surface"], fg=C["text"], relief=tk.FLAT, bd=0,
-            padx=14, pady=8, state=tk.DISABLED)
+            padx=18, pady=12, state=tk.DISABLED)
         self.resultat_nlp.grid(row=1, column=0, sticky="nsew")
+        self.resultat_nlp.tag_configure("question", foreground=C["primary"],
+                                        font=("Segoe UI", 10, "bold"), spacing1=5)
+        self.resultat_nlp.tag_configure("answer", foreground=C["text"],
+                                        font=("Segoe UI", 11), spacing3=8)
+        self.resultat_nlp.tag_configure("divider", foreground=C["border"])
+        self.conversation_count = 0
+        self._ajouter_message_assistant(
+            "MathCalc est prêt. Posez une question ou choisissez un exemple. "
+            "Les étapes utiles et les unités seront précisées dans la réponse.",
+            first=True,
+        )
         self.assistant_graph_frame = tk.Frame(content, bg=C["surface"],
                                               highlightbackground=C["border"],
                                               highlightthickness=1)
@@ -1836,6 +2003,23 @@ class MathCalcApp:
     def _soumettre_exemple(self, valeur: str):
         self.remplir_nlp(valeur)
         self.executer_nlp()
+
+    def _ajouter_message_assistant(self, message: str, first: bool = False):
+        self.resultat_nlp.config(state=tk.NORMAL)
+        if not first and self.conversation_count:
+            self.resultat_nlp.insert(tk.END, "\n" + "─" * 58 + "\n", "divider")
+        self.resultat_nlp.insert(tk.END, message + "\n", "answer")
+        if not first:
+            self.conversation_count += 1
+        self.resultat_nlp.see(tk.END)
+        self.resultat_nlp.config(state=tk.DISABLED)
+
+    def effacer_conversation(self):
+        self.resultat_nlp.config(state=tk.NORMAL)
+        self.resultat_nlp.delete("1.0", tk.END)
+        self.resultat_nlp.config(state=tk.DISABLED)
+        self.conversation_count = 0
+        self._ajouter_message_assistant("Nouvelle conversation. Quel problème souhaitez-vous résoudre ?", first=True)
 
     def executer_nlp(self):
         entree = self.entree_nlp.get().strip()
@@ -1855,13 +2039,26 @@ class MathCalcApp:
                 "dyn": "⚡ Dynamique", "quant": "⚛️ Quantique", "onde": "🌊 Ondes/Énergie",
                 "matrice": "🔷 Matrice", "conversion": "📏 Conversion", "constante": "⚛️ Constante",
                 "graphique": "📈 Graphique",
+                "physique": "⚛️ Physique", "reference": "📚 Références",
+                "fonction_analyse": "📈 Fonction",
             }
-            texte = f"[{domaines_noms.get(domaine, domaine)}]\nQuestion : {entree}\n\n{texte}"
+            domain_label = domaines_noms.get(domaine, domaine)
+            answer = texte
         else:
-            texte = f"Je n'ai pas compris cette question. Essayez par exemple :\n• 'résous 2x + 5 = 15'\n• 'dérivée de x^2 + 3x + 2'\n• 'moyenne de 1 2 3 4 5'\n• 'énergie cinétique de masse 2 vitesse 3'"
+            domain_label = "Question à préciser"
+            answer = (
+                "Je ne peux pas encore interpréter cette formulation sans risque d’erreur. "
+                "Précisez l’opération, les grandeurs connues et leurs unités.\n"
+                "Exemples : « résous 2x + 5 = 15 » ; "
+                "« masse 2 kg, vitesse 3 m/s : énergie cinétique ? »."
+            )
         self.resultat_nlp.config(state=tk.NORMAL)
-        self.resultat_nlp.delete("1.0", tk.END)
-        self.resultat_nlp.insert(tk.END, texte)
+        if self.conversation_count:
+            self.resultat_nlp.insert(tk.END, "\n" + "─" * 58 + "\n", "divider")
+        self.resultat_nlp.insert(tk.END, f"Vous · {domain_label}\n{entree}\n\n", "question")
+        self.resultat_nlp.insert(tk.END, f"MathCalc · résolution\n{answer}\n", "answer")
+        self.conversation_count += 1
+        self.resultat_nlp.see(tk.END)
         self.resultat_nlp.config(state=tk.DISABLED)
         self.status.config(text=f"Résolution terminée — domaine : {domaine}" if domaine else "Question non reconnue")
 

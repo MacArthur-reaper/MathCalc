@@ -59,6 +59,31 @@ class TestInterpreteur(unittest.TestCase):
                 domain, result = self.run_query(question)
                 self.assertEqual(domain, "physique")
                 self.assertIn(expected, result)
+                self.assertIn("Substitution", result)
+
+    def test_physics_converts_supported_input_units_to_si(self):
+        domain, result = self.run_query(
+            "Énergie cinétique : masse 200 g, vitesse 36 km/h"
+        )
+        self.assertEqual(domain, "physique")
+        self.assertIn("m = 0.2", result)
+        self.assertIn("v = 10", result)
+        self.assertIn("10 J", result)
+
+    def test_physics_can_isolate_a_requested_unknown(self):
+        domain, result = self.run_query(
+            "Quelle vitesse pour une énergie cinétique de 9 J et une masse de 2 kg ?"
+        )
+        self.assertEqual(domain, "physique")
+        self.assertIn("v = 3 m/s", result)
+
+    def test_natural_arithmetic_and_square_root(self):
+        domain, result = self.run_query("calcule 3 fois 4")
+        self.assertEqual(domain, "calcul")
+        self.assertIn("12", result)
+        domain, result = self.run_query("Quelle est la racine carrée de 144 ?")
+        self.assertEqual(domain, "calcul")
+        self.assertIn("12", result)
 
     def test_physics_requests_missing_values_instead_of_guessing(self):
         domain, result = self.run_query("calcule l’énergie cinétique d’une masse de 2 kg")
