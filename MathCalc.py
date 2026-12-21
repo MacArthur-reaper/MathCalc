@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 import cmath
 import re
+import unicodedata
 import tkinter as tk
 from tkinter import ttk, messagebox, scrolledtext, font as tkfont
 from typing import Optional, List, Dict, Any, Union, Tuple
@@ -62,6 +63,10 @@ class InterpreteurNaturel:
         """
         p = phrase.strip()
         basse = p.lower()
+
+        if ("vitesse du son" in basse
+                and any(word in basse for word in ("accélère", "accelere", "accélération", "acceleration"))):
+            return ("physique_scenario", p, None)
 
         # Une même demande peut contenir plusieurs objectifs : calculer les
         # zéros d'une fonction et la tracer. Ce scénario doit rester atomique.
@@ -150,7 +155,8 @@ class InterpreteurNaturel:
 
         # ---------- OUTILS - CONSTANTES ----------
         if any(m in basse for m in ["constante", "valeur de la constante", "vitesse de la lumière", "constante de planck",
-                                    "constante de gravitation", "nombre d'avogadro"]):
+                                    "constante de gravitation", "nombre d'avogadro",
+                                    "vitesse du son"]):
             return ("constante", p, None)
 
         # Intention générique en dernier : les domaines spécialisés passent avant.
@@ -290,6 +296,8 @@ class InterpreteurNaturel:
                 return m.probabilite_normale(commande)
             elif domaine == "physique":
                 return m.physique_naturelle(commande)
+            elif domaine == "physique_scenario":
+                return m.scenario_vitesse_son(commande)
             elif domaine == "reference":
                 return m.bibliotheque_reference(commande)
             elif domaine == "cinema":
@@ -354,7 +362,12 @@ class InterpreteurNaturel:
             else:
                 return f"Je n'ai pas compris la demande : {commande}"
         except Exception as exc:
-            return f"Erreur lors de l'exécution : {exc}"
+            if domaine in {"physique", "physique_scenario", "dyn", "cinema", "quant", "onde"}:
+                return (
+                    "Je ne peux pas terminer ce calcul avec ces données. "
+                    f"Vérifiez les valeurs et les unités : {exc}"
+                )
+            return f"Le calcul n’a pas abouti : {exc}. Vérifiez la syntaxe et les valeurs saisies."
 
     def _analyser_fonction(self, question: str) -> str:
         """Analyse une demande composée : définition de f(x), zéros et graphe."""
@@ -1171,6 +1184,93 @@ class MoteurCalcul:
                     for item in FORMULES.values())
         rows.append("\nExemple : « énergie cinétique, masse 2 kg, vitesse 3 m/s ».")
         return "\n".join(rows)
+
+    def scenario_vitesse_son(self, question: str) -> str:
+        """Résout les sous-questions usuelles d’un véhicule accélérant jusqu’au son."""
+        normalized = unicodedata.normalize("NFD", question.lower())
+        normalized = "".join(char for char in normalized
+                             if unicodedata.category(char) != "Mn").replace("’", "'")
+        number = r"([+-]?(?:\d+(?:[.,]\d*)?|\.\d+)(?:e[+-]?\d+)?)"
+        initial = re.search(
+            r"\b(?:v\s*1|vitesse\s+initiale|vitesse\s+de\s+depart)"
+            r"\s*(?:=|:|est\s+de|de)?\s*" + number + r"\s*(km/h|kmh|m/s)",
+            normalized,
+        )
+        if not initial:
+            return (
+                "Pour calculer le temps jusqu’à la vitesse du son, indiquez la vitesse initiale "
+                "(par exemple V1 = 23 km/h)."
+            )
+        initial_value = float(initial.group(1).replace(",", "."))
+        initial_unit = initial.group(2)
+        v0 = self._vers_si(initial_value, initial_unit, "m/s")
+
+        # Exemple : « accélère de 23 km/h toutes les 3 secondes ».
+        increment = re.search(
+            r"(?:accelere|acceleration)[^0-9+-]*" + number
+            + r"\s*(km/h|kmh|km|m/s)?\s*(?:(?:tous|tout|toutes)\s+les|chaque)\s*"
+            + number + r"\s*(?:secondes?|s)\b",
+            normalized,
+        )
+        acceleration = None
+        assumption = ""
+        if increment:
+            delta_unit = increment.group(2) or "km/h"
+            if delta_unit == "km":
+                delta_unit = "km/h"
+            delta_v = self._vers_si(float(increment.group(1).replace(",", ".")),
+                                    delta_unit, "m/s")
+            interval = float(increment.group(3).replace(",", "."))
+            if interval <= 0:
+                return "La durée entre deux augmentations de vitesse doit être positive."
+            acceleration = delta_v / interval
+            if increment.group(2) in {None, "km"}:
+                assumption = (
+                    "Hypothèse explicite : « 23 km toutes les 3 s » est interprété comme "
+                    "une hausse de 23 km/h toutes les 3 s."
+                )
+        else:
+            direct = re.search(
+                r"(?:acceleration|accelere)[^0-9+-]*" + number + r"\s*(m/s\^?2|m/s2)",
+                normalized,
+            )
+            if direct:
+                acceleration = float(direct.group(1).replace(",", "."))
+        if acceleration is None or acceleration <= 0:
+            return (
+                "Je peux résoudre ce problème, mais il me faut l’accélération "
+                "(par exemple « 23 km/h de plus toutes les 3 secondes » ou « 2 m/s² »)."
+            )
+
+        sound_speed = CONSTANTES_SI["vson"]["valeur"]
+        gravity = self.CONSTANTES["g"]
+        if v0 >= sound_speed:
+            return (
+                f"La vitesse initiale ({self._fmt(v0)} m/s) atteint déjà ou dépasse "
+                f"la vitesse du son de référence ({sound_speed:g} m/s à 20 °C)."
+            )
+        elapsed = (sound_speed - v0) / acceleration
+        longitudinal_g = acceleration / gravity
+        resultant_g = math.sqrt(1 + longitudinal_g**2)
+        steps = [
+            f"1. Vitesse initiale : {initial_value:g} {initial_unit} = {self._fmt(v0)} m/s.",
+            f"2. Accélération : a = Δv/Δt = {self._fmt(acceleration)} m/s².",
+            f"3. Cible : vitesse du son dans l’air à 20 °C ≈ {sound_speed:g} m/s.",
+            f"4. Temps : t = (vson − v₀)/a = {self._fmt(elapsed)} s "
+            f"(≈ {self._fmt(elapsed/60)} min).",
+            f"5. Accélération longitudinale : a/g = {self._fmt(longitudinal_g)} G.",
+            f"G total apparent si l’accélération est horizontale : "
+            f"√(1 + (a/g)²) ≈ {self._fmt(resultant_g)} G.",
+        ]
+        if assumption:
+            steps.insert(0, assumption)
+        steps.append(
+            "Les masses de l’objet et du passager ne changent pas le temps ni le facteur G "
+            "dans ce modèle ; elles seraient nécessaires pour calculer une force."
+        )
+        answer = "Problème interprété : accélération constante jusqu’à la vitesse du son.\n" + "\n".join(steps)
+        self._enregistrer(question, answer, f"t={elapsed} s ; a/g={longitudinal_g} G")
+        return answer
 
     def physique_cinematique(self, entree: str) -> str:
         tokens = entree.split()

@@ -6,6 +6,7 @@ MathCalc ; les métadonnées affichées proviennent du même référentiel que l
 
 CONSTANTES = {
     "c": {"nom": "Vitesse de la lumière dans le vide", "valeur": 299_792_458.0, "unite": "m·s⁻¹", "symbole": "c"},
+    "vson": {"nom": "Vitesse du son dans l’air sec à 20 °C (approx.)", "valeur": 343.0, "unite": "m·s⁻¹", "symbole": "vₛₒₙ"},
     "g": {"nom": "Accélération de la pesanteur standard", "valeur": 9.80665, "unite": "m·s⁻²", "symbole": "g₀"},
     "G": {"nom": "Constante gravitationnelle", "valeur": 6.67430e-11, "unite": "m³·kg⁻¹·s⁻²", "symbole": "G"},
     "h": {"nom": "Constante de Planck", "valeur": 6.62607015e-34, "unite": "J·s", "symbole": "h"},
@@ -25,6 +26,7 @@ CONSTANTES = {
 FORMULES = {
     "poids": {"nom": "Poids", "equation": "P = m*g", "inconnue": "P", "variables": {"m": ("masse", "kg"), "g": ("pesanteur", "m/s²")}, "unite": "N", "mots": ("poids",)},
     "force": {"nom": "Deuxième loi de Newton", "equation": "F = m*a", "inconnue": "F", "variables": {"m": ("masse", "kg"), "a": ("accélération", "m/s²")}, "unite": "N", "mots": ("force", "newton")},
+    "facteur_g": {"nom": "Facteur de charge dû à l’accélération", "equation": "n = a/g", "inconnue": "n", "variables": {"a": ("accélération", "m/s²"), "g": ("pesanteur", "m/s²")}, "unite": "G", "mots": ("facteur g", "combien de g", "nombre de g", "g-force", "g force")},
     "energie_cinetique": {"nom": "Énergie cinétique", "equation": "Ec = m*v**2/2", "inconnue": "Ec", "variables": {"m": ("masse", "kg"), "v": ("vitesse", "m/s")}, "unite": "J", "mots": ("énergie cinétique", "energie cinetique", "cinétique", "cinetique")},
     "energie_potentielle": {"nom": "Énergie potentielle de pesanteur", "equation": "Ep = m*g*h", "inconnue": "Ep", "variables": {"m": ("masse", "kg"), "g": ("pesanteur", "m/s²"), "h": ("hauteur", "m")}, "unite": "J", "mots": ("énergie potentielle", "energie potentielle", "hauteur")},
     "mru_distance": {"nom": "Mouvement rectiligne uniforme", "equation": "d = v*t", "inconnue": "d", "variables": {"v": ("vitesse", "m/s"), "t": ("durée", "s")}, "unite": "m", "mots": ("distance", "parcouru", "parcourue", "mru")},
@@ -39,6 +41,7 @@ FORMULES = {
 
 CONSTANTES_ALIAS = {
     "lumiere": "c", "vitesse de la lumière": "c", "vitesse de la lumiere": "c",
+    "vitesse du son": "vson",
     "pesanteur": "g", "gravitation": "G", "planck": "h", "boltzmann": "k",
     "avogadro": "Na", "electron": "me", "électron": "me", "proton": "mp",
     "permittivite": "epsilon0", "permittivité": "epsilon0",

@@ -77,6 +77,25 @@ class TestInterpreteur(unittest.TestCase):
         self.assertEqual(domain, "physique")
         self.assertIn("v = 3 m/s", result)
 
+    def test_sound_speed_multi_part_problem(self):
+        question = (
+            "Vitesse initiale V1=23 km/h, masse 2.5 tonnes, accélère de 23 km "
+            "toutes les 3 secondes : combien de temps jusqu’à la vitesse du son "
+            "et combien de G subit un passager de 80 kg ?"
+        )
+        domain, result = self.run_query(question)
+        self.assertEqual(domain, "physique_scenario")
+        self.assertIn("158.061 s", result)
+        self.assertIn("0.217162 G", result)
+        self.assertIn("Hypothèse explicite", result)
+
+    def test_g_force_formula(self):
+        domain, result = self.run_query(
+            "Combien de G pour une accélération de 9.80665 m/s² ?"
+        )
+        self.assertEqual(domain, "physique")
+        self.assertIn("1 G", result)
+
     def test_natural_arithmetic_and_square_root(self):
         domain, result = self.run_query("calcule 3 fois 4")
         self.assertEqual(domain, "calcul")
